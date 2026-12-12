@@ -1,0 +1,198 @@
+package com.curbspot.app.data.repository
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Address
+import android.location.Geocoder
+import android.os.Build
+import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.curbspot.app.domain.logic.Geo
+import com.curbspot.app.domain.model.AppSettings
+import com.curbspot.app.domain.model.City
+import com.curbspot.app.domain.model.GeoPoint
+import com.curbspot.app.domain.model.LocationFix
+import com.curbspot.app.domain.model.Place
+import com.curbspot.app.domain.model.ThemeMode
+import com.curbspot.app.domain.repository.GeocodingRepository
+import com.curbspot.app.domain.repository.LocationRepository
+import com.curbspot.app.domain.repository.SettingsRepository
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.IOException
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+private val Context.settingsStore by preferencesDataStore("settings")
+
+@Singleton
+class DataStoreSettingsRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
+) : SettingsRepository {
+
+    private object Keys {
+        val theme = stringPreferencesKey("theme")
+        val city = stringPreferencesKey("city")
+        val cleaningLead = intPreferencesKey("cleaning_lead")
+        val expiryLead = intPreferencesKey("expiry_lead")
+        val nearby = booleanPreferencesKey("nearby_alerts")
+    }
+
+    override val settings: Flow<AppSettings> = context.settingsStore.data
+        .catch { if (it is IOException) emit(androidx.datastore.preferences.core.emptyPreferences()) else throw it }
+        .map(::read)
+
+    private fun read(p: Preferences): AppSettings {
+        val defaults = AppSettings()
+        return AppSettings(
+            themeMode = ThemeMode.entries.firstOrNull { it.name == p[Keys.theme] } ?: defaults.themeMode,
+            cityId = p[Keys.city] ?: defaults.cityId,
+            cleaningLeadMinutes = p[Keys.cleaningLead] ?: defaults.cleaningLeadMinutes,
+            expiryLeadMinutes = p[Keys.expiryLead] ?: defaults.expiryLeadMinutes,
+            nearbyAlertsEnabled = p[Keys.nearby] ?: defaults.nearbyAlertsEnabled,
+        )
+    }
+
+    override suspend fun current(): AppSettings = settings.first()
+
+    private suspend fun write(change: (MutablePreferences) -> Unit) {
+        context.settingsStore.edit { change(it) }
+    }
+
+    override suspend fun setThemeMode(mode: ThemeMode) = write { it[Keys.theme] = mode.name }
+
+    override suspend fun setCity(cityId: String) = write { it[Keys.city] = cityId }
+
+    override suspend fun setLeadTimes(cleaningMinutes: Int, expiryMinutes: Int) = write {
+        it[Keys.cleaningLead] = cleaningMinutes
+        it[Keys.expiryLead] = expiryMinutes
+    }
+
+    override suspend fun setNearbyAlerts(enabled: Boolean) = write { it[Keys.nearby] = enabled }
+}
+
+/** Real geocoding through the platform Geocoder. Needs a network and a device geocoder service. */
+class AndroidGeocodingRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
+) : GeocodingRepository {
+
+    @Suppress("DEPRECATION")
+    override suspend fun find(query: String, city: City): Place? {
+        val text = "$query, ${city.name}"
+        val results = lookup { geocoder ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                geocoder.await { listener -> getFromLocationName(text, 5, listener) }
+            } else {
+                geocoder.getFromLocationName(text, 5).orEmpty()
+            }
+        }
+        // Reject same-named streets in other towns.
+        val address = results.firstOrNull {
+            it.hasLatitude() && it.hasLongitude() &&
+                Geo.distanceMeters(city.center, GeoPoint(it.latitude, it.longitude)) < CITY_RADIUS_METERS
+        } ?: return null
+        return Place(
+            label = address.getAddressLine(0) ?: query,
+            location = GeoPoint(address.latitude, address.longitude),
+            streetName = address.thoroughfare,
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    override suspend fun describe(point: GeoPoint): String? = lookup { geocoder ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            geocoder.await { listener -> getFromLocation(point.lat, point.lng, 1, listener) }
+        } else {
+            geocoder.getFromLocation(point.lat, point.lng, 1).orEmpty()
+        }
+    }.firstOrNull()?.getAddressLine(0)
+
+    private suspend fun lookup(query: suspend (Geocoder) -> List<Address>): List<Address> {
+        if (!Geocoder.isPresent()) return emptyList()
+        return withContext(Dispatchers.IO) {
+            try {
+                withTimeoutOrNull(TIMEOUT_MILLIS) { query(Geocoder(context)) }.orEmpty()
+            } catch (e: IOException) {
+                emptyList<Address>()
+            }
+        }
+    }
+
+    /** The listener type only exists on API 33+, so it must not be touched on older devices. */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private suspend fun Geocoder.await(
+        request: Geocoder.(Geocoder.GeocodeListener) -> Unit,
+    ): List<Address> = suspendCancellableCoroutine { continuation ->
+        request(
+            object : Geocoder.GeocodeListener {
+                override fun onGeocode(addresses: MutableList<Address>) {
+                    if (continuation.isActive) continuation.resume(addresses)
+                }
+
+                override fun onError(errorMessage: String?) {
+                    if (continuation.isActive) continuation.resume(emptyList<Address>())
+                }
+            },
+        )
+    }
+
+    private companion object {
+        const val CITY_RADIUS_METERS = 60_000.0
+        const val TIMEOUT_MILLIS = 8_000L
+    }
+}
+
+class FusedLocationRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
+) : LocationRepository {
+
+    private fun granted(permission: String) =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+    override fun hasPermission(): Boolean =
+        granted(Manifest.permission.ACCESS_FINE_LOCATION) || granted(Manifest.permission.ACCESS_COARSE_LOCATION)
+
+    @SuppressLint("MissingPermission")
+    override suspend fun current(): LocationFix? {
+        if (!hasPermission()) return null
+        val client = LocationServices.getFusedLocationProviderClient(context)
+        val cancel = CancellationTokenSource()
+        return try {
+            val location = withTimeoutOrNull(TIMEOUT_MILLIS) {
+                client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cancel.token).await()
+            }
+            location?.let {
+                LocationFix(GeoPoint(it.latitude, it.longitude), if (it.hasAccuracy()) it.accuracy else null)
+            }
+        } catch (e: SecurityException) {
+            null
+        } finally {
+            cancel.cancel()
+        }
+    }
+
+    private companion object {
+        const val TIMEOUT_MILLIS = 15_000L
+    }
+}

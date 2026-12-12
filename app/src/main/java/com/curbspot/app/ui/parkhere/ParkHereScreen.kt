@@ -1,0 +1,313 @@
+package com.curbspot.app.ui.parkhere
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.curbspot.app.domain.logic.CurbSchedule
+import com.curbspot.app.domain.logic.Money
+import com.curbspot.app.domain.model.ParkingSession
+import com.curbspot.app.ui.components.Loading
+import com.curbspot.app.ui.components.ParkingMap
+import com.curbspot.app.ui.components.ScreenBar
+import com.curbspot.app.ui.components.Section
+import com.curbspot.app.ui.components.WarningCard
+import com.curbspot.app.ui.components.formatDateTime
+import com.curbspot.app.ui.components.formatMinutes
+import com.curbspot.app.ui.components.openInMaps
+import com.curbspot.app.ui.permissions.ExactAlarmCard
+import com.curbspot.app.ui.permissions.NotificationPermissionCard
+import com.curbspot.app.ui.permissions.rememberLocationRequest
+import com.curbspot.app.ui.permissions.rememberNotificationRequest
+import com.curbspot.app.ui.permissions.rememberPermissionStatus
+import java.time.Duration
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.delay
+
+@Composable
+fun ParkHereScreen(
+    onFindSpot: () -> Unit,
+    viewModel: ParkHereViewModel = hiltViewModel(),
+) {
+    val active by viewModel.active.collectAsStateWithLifecycle()
+    val form by viewModel.form.collectAsStateWithLifecycle()
+    val session = active.session
+    Column(Modifier.fillMaxSize()) {
+        ScreenBar(if (session == null) "Park Here" else "Your parked car")
+        if (!active.loaded || (session == null && form.loading)) {
+            Loading()
+            return@Column
+        }
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (session == null) {
+                StartForm(form, viewModel, onFindSpot)
+            } else {
+                ActiveSession(session, viewModel)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StartForm(form: ParkForm, viewModel: ParkHereViewModel, onFindSpot: () -> Unit) {
+    val (permissions, refresh) = rememberPermissionStatus()
+    val requestLocation = rememberLocationRequest {
+        refresh()
+        viewModel.locate()
+    }
+    // Ask for notifications when they first matter; parking still starts if the answer is no.
+    val startAfterPermission = rememberNotificationRequest {
+        refresh()
+        viewModel.start()
+    }
+    // A fresh fix every time the form appears.
+    LaunchedEffect(Unit) { viewModel.locate() }
+
+    OutlinedTextField(
+        value = form.address,
+        onValueChange = viewModel::setAddress,
+        label = { Text("Address or note") },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    form.zoneId?.let { Text("Parking Zone ID: $it") }
+
+    if (form.sides.isNotEmpty()) {
+        Section("Which side did you park on?") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                form.sides.forEach { side ->
+                    FilterChip(
+                        selected = form.side == side,
+                        onClick = { viewModel.setSide(side) },
+                        label = { Text(side.label) },
+                    )
+                }
+            }
+            val windows = CurbSchedule.windowsFor(form.rules, form.side)
+            if (windows.isEmpty()) {
+                Text("No cleaning rule on file for this side.")
+            } else {
+                windows.forEach { Text("Move for cleaning: ${CurbSchedule.describe(it)}") }
+            }
+        }
+    } else {
+        Section("No street rules linked") {
+            Text("Street-cleaning reminders need a spot chosen from search.")
+            OutlinedButton(onClick = onFindSpot) { Text("Find a spot") }
+        }
+    }
+
+    Section("Expected parking time") {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            FilledTonalIconButton(onClick = { viewModel.setDuration(form.durationMinutes - 15) }) {
+                Icon(Icons.Default.Remove, contentDescription = "15 minutes less")
+            }
+            Text(formatMinutes(form.durationMinutes), style = MaterialTheme.typography.headlineSmall)
+            FilledTonalIconButton(onClick = { viewModel.setDuration(form.durationMinutes + 15) }) {
+                Icon(Icons.Default.Add, contentDescription = "15 minutes more")
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(30, 60, 120, 240, 480).forEach { minutes ->
+                FilterChip(
+                    selected = form.durationMinutes == minutes,
+                    onClick = { viewModel.setDuration(minutes) },
+                    label = { Text(formatMinutes(minutes)) },
+                )
+            }
+        }
+    }
+    form.maxStayMinutes?.let {
+        if (form.durationMinutes > it) WarningCard("The maximum stay here is ${formatMinutes(it)}.")
+    }
+
+    OutlinedTextField(
+        value = form.cost,
+        onValueChange = viewModel::setCost,
+        label = { Text("Cost in dollars (optional)") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    Section("Car location") {
+        val fix = form.fix
+        Text(
+            when {
+                form.locating -> "Getting a GPS fix..."
+                form.useSpotLocation -> "Using the selected spot's position (approximate)"
+                fix != null -> "GPS fix, accurate to about ${fix.accuracyMeters?.toInt() ?: "?"} m"
+                form.spotLocation != null -> "No GPS fix. The spot's approximate position will be saved."
+                else -> "No location yet"
+            },
+        )
+        if (form.farFromSpot) {
+            Text("You are not near the selected spot.")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(checked = !form.useSpotLocation, onCheckedChange = { viewModel.setUseSpotLocation(!it) })
+                Text("  Save my GPS position instead")
+            }
+        }
+        if ((fix?.accuracyMeters ?: 0f) > 50f && !form.useSpotLocation) {
+            Text("Low accuracy. Step outside or refresh before saving.")
+        }
+        OutlinedButton(onClick = {
+            if (permissions.preciseLocation) viewModel.locate() else requestLocation()
+        }) { Text(if (permissions.preciseLocation) "Refresh location" else "Allow precise location") }
+    }
+
+    ExactAlarmCard(permissions)
+    form.error?.let { WarningCard(it) }
+    Button(onClick = startAfterPermission, enabled = !form.locating, modifier = Modifier.fillMaxWidth()) {
+        Text("Start parking")
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ActiveSession(session: ParkingSession, viewModel: ParkHereViewModel) {
+    val context = LocalContext.current
+    val (permissions, refresh) = rememberPermissionStatus()
+    val zone = ZoneId.of(session.timeZoneId)
+    val now by produceState(viewModel.now(), session.id) {
+        while (true) {
+            value = viewModel.now()
+            delay(1_000)
+        }
+    }
+    var cost by rememberSaveable(session.id) { mutableStateOf(Money.plain(session.costCents)) }
+    var costStatus by remember { mutableStateOf<String?>(null) }
+    var confirmEnd by rememberSaveable { mutableStateOf(false) }
+
+    if (viewModel.blockedByActiveSession) {
+        WarningCard("End this session before you start another one.")
+    }
+    Text(session.address, style = MaterialTheme.typography.titleLarge)
+    session.side?.let { Text(it.label) }
+    session.parkingZoneId?.let { Text("Parking Zone ID: $it") }
+
+    Section("Time parked") {
+        Text(clockText(Duration.between(session.startedAt, now)), style = MaterialTheme.typography.displayMedium)
+        val left = Duration.between(now, session.expectedEndAt)
+        Text(
+            if (left.isNegative) "Overdue by ${clockText(left.negated())}" else "${clockText(left)} remaining",
+            color = if (left.isNegative) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        )
+        Text("Expected until ${formatDateTime(session.expectedEndAt, zone)}")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(15, 30, 60).forEach {
+                OutlinedButton(onClick = { viewModel.extend(it) }) { Text("+${formatMinutes(it)}") }
+            }
+        }
+    }
+
+    val suspended by produceState(emptySet<LocalDate>(), session.cityId) {
+        value = viewModel.suspendedDates(session.cityId)
+    }
+    val upcoming = CurbSchedule.activeAt(session.cleaningWindows, now, zone, suspended)
+    val next = upcoming ?: CurbSchedule.nextStartingAfter(session.cleaningWindows, now, zone, suspended)
+    if (next != null) {
+        WarningCard(
+            if (upcoming != null) {
+                "Scheduled street cleaning is in effect on your side now."
+            } else {
+                "Move before ${formatDateTime(next.start, zone)} for street cleaning."
+            },
+        )
+    }
+
+    NotificationPermissionCard(permissions, refresh)
+    ExactAlarmCard(permissions)
+
+    Section("Cost of this session") {
+        OutlinedTextField(
+            value = cost,
+            onValueChange = {
+                cost = it
+                costStatus = null
+            },
+            label = { Text("Dollars") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
+        )
+        OutlinedButton(onClick = {
+            costStatus = if (viewModel.saveCost(session.id, cost)) "Saved" else "Enter an amount like 4.50"
+        }) { Text("Save cost") }
+        costStatus?.let { Text(it) }
+    }
+
+    Section("Find my car") {
+        ParkingMap(
+            target = session.location,
+            carLocation = session.location,
+            interactive = false,
+            modifier = Modifier.fillMaxWidth().height(200.dp),
+        )
+        Button(onClick = { openInMaps(context, session.location, "My car") }) { Text("Navigate to my car") }
+    }
+
+    Button(onClick = { confirmEnd = true }, modifier = Modifier.fillMaxWidth()) { Text("End parking") }
+    if (confirmEnd) {
+        AlertDialog(
+            onDismissRequest = { confirmEnd = false },
+            title = { Text("End this session?") },
+            text = { Text("It moves to history and its reminders are cancelled.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmEnd = false
+                    viewModel.end(cost)
+                }) { Text("End parking") }
+            },
+            dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+private fun clockText(duration: Duration): String {
+    val seconds = duration.seconds.coerceAtLeast(0)
+    return "%d:%02d:%02d".format(seconds / 3600, seconds % 3600 / 60, seconds % 60)
+}

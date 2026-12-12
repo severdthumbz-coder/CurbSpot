@@ -1,0 +1,130 @@
+package com.curbspot.app.ui.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.curbspot.app.domain.ParkingSessionManager
+import com.curbspot.app.domain.model.AppSettings
+import com.curbspot.app.domain.model.ThemeMode
+import com.curbspot.app.domain.repository.SettingsRepository
+import com.curbspot.app.ui.components.ScreenBar
+import com.curbspot.app.ui.components.Section
+import com.curbspot.app.ui.components.formatMinutes
+import com.curbspot.app.ui.permissions.ExactAlarmCard
+import com.curbspot.app.ui.permissions.NearbyAlertPermissionCard
+import com.curbspot.app.ui.permissions.NotificationPermissionCard
+import com.curbspot.app.ui.permissions.rememberPermissionStatus
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+@HiltViewModel
+class SettingsViewModel @Inject constructor(
+    private val repository: SettingsRepository,
+    private val sessions: ParkingSessionManager,
+) : ViewModel() {
+
+    val settings = repository.settings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
+
+    fun setTheme(mode: ThemeMode) {
+        viewModelScope.launch { repository.setThemeMode(mode) }
+    }
+
+    fun setLeadTimes(cleaning: Int, expiry: Int) {
+        viewModelScope.launch {
+            repository.setLeadTimes(cleaning, expiry)
+            sessions.restore()
+        }
+    }
+
+    fun setNearbyAlerts(enabled: Boolean) {
+        viewModelScope.launch { repository.setNearbyAlerts(enabled) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val (permissions, refresh) = rememberPermissionStatus()
+    Column(Modifier.fillMaxSize()) {
+        ScreenBar("Settings", onBack)
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Section("Day/Night mode") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = settings.themeMode == mode,
+                            onClick = { viewModel.setTheme(mode) },
+                            label = { Text(mode.label) },
+                        )
+                    }
+                }
+            }
+            Section("Warn me before street cleaning") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(30, 60, 120, 720).forEach { minutes ->
+                        FilterChip(
+                            selected = settings.cleaningLeadMinutes == minutes,
+                            onClick = { viewModel.setLeadTimes(minutes, settings.expiryLeadMinutes) },
+                            label = { Text(formatMinutes(minutes)) },
+                        )
+                    }
+                }
+            }
+            Section("Warn me before parking time ends") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(5, 10, 15, 30).forEach { minutes ->
+                        FilterChip(
+                            selected = settings.expiryLeadMinutes == minutes,
+                            onClick = { viewModel.setLeadTimes(settings.cleaningLeadMinutes, minutes) },
+                            label = { Text(formatMinutes(minutes)) },
+                        )
+                    }
+                }
+            }
+            Section("Favorite nearby alerts") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(
+                        checked = settings.nearbyAlertsEnabled,
+                        onCheckedChange = viewModel::setNearbyAlerts,
+                    )
+                    Text("  Alert within one mile")
+                }
+            }
+            NotificationPermissionCard(permissions, refresh)
+            if (settings.nearbyAlertsEnabled) NearbyAlertPermissionCard(permissions, refresh)
+            ExactAlarmCard(permissions)
+            Section("About the data") {
+                Text(
+                    "Availability, curb rules, construction, road attributes and zone IDs are simulated in " +
+                        "this build. Address lookup and your location come from the device.",
+                )
+            }
+        }
+    }
+}

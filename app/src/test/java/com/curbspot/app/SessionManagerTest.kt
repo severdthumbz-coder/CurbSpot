@@ -1,0 +1,122 @@
+package com.curbspot.app
+
+import com.curbspot.app.domain.ParkingSessionManager
+import com.curbspot.app.domain.model.AppSettings
+import com.curbspot.app.domain.model.City
+import com.curbspot.app.domain.model.GeoPoint
+import com.curbspot.app.domain.model.ParkingSession
+import com.curbspot.app.domain.model.StreetReport
+import com.curbspot.app.domain.model.ThemeMode
+import com.curbspot.app.domain.repository.ReminderScheduler
+import com.curbspot.app.domain.repository.SessionNotifier
+import com.curbspot.app.domain.repository.SessionRepository
+import com.curbspot.app.domain.repository.SettingsRepository
+import com.curbspot.app.domain.repository.StreetRepository
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class SessionManagerTest {
+
+    private val now = Instant.parse("2026-03-02T12:00:00Z")
+
+    private class Sessions : SessionRepository {
+        val rows = MutableStateFlow<List<ParkingSession>>(emptyList())
+        override val active: Flow<ParkingSession?> = rows.map { list -> list.firstOrNull { it.isActive } }
+        override val all: Flow<List<ParkingSession>> = rows
+        override suspend fun activeNow() = rows.value.firstOrNull { it.isActive }
+        override suspend fun get(id: Long) = rows.value.firstOrNull { it.id == id }
+        override suspend fun insertIfIdle(session: ParkingSession): Long? {
+            if (activeNow() != null) return null
+            val id = rows.value.size + 1L
+            rows.value += session.copy(id = id)
+            return id
+        }
+        override suspend fun update(session: ParkingSession) {
+            rows.value = rows.value.map { if (it.id == session.id) session else it }
+        }
+        override suspend fun delete(id: Long) {
+            rows.value = rows.value.filterNot { it.id == id }
+        }
+    }
+
+    private class Scheduler : ReminderScheduler {
+        var expiry: Instant? = null
+        override fun scheduleExpiry(sessionId: Long, at: Instant) { expiry = at }
+        override fun scheduleCleaning(sessionId: Long, at: Instant, cleaningStart: Instant) = Unit
+        override fun cancel(sessionId: Long) { expiry = null }
+    }
+
+    private class Notifier : SessionNotifier {
+        var expiryAlerts = 0
+        override fun showOngoing(session: ParkingSession) = Unit
+        override fun expiring(session: ParkingSession) { expiryAlerts++ }
+        override fun cleaning(session: ParkingSession, cleaningStart: Instant) = Unit
+        override fun clear(sessionId: Long) = Unit
+    }
+
+    private object Settings : SettingsRepository {
+        override val settings = MutableStateFlow(AppSettings())
+        override suspend fun current() = settings.value
+        override suspend fun setThemeMode(mode: ThemeMode) = Unit
+        override suspend fun setCity(cityId: String) = Unit
+        override suspend fun setLeadTimes(cleaningMinutes: Int, expiryMinutes: Int) = Unit
+        override suspend fun setNearbyAlerts(enabled: Boolean) = Unit
+    }
+
+    private object Streets : StreetRepository {
+        override fun cities(): List<City> = emptyList()
+        override fun city(cityId: String): City = error("unused")
+        override suspend fun search(cityId: String, destination: GeoPoint, streetName: String?) = emptyList<StreetReport>()
+        override suspend fun nearby(cityId: String, center: GeoPoint) = emptyList<StreetReport>()
+        override suspend fun report(segmentId: String): StreetReport? = null
+        override suspend fun findStreet(cityId: String, query: String): StreetReport? = null
+        override suspend fun suspendedDates(cityId: String) = emptySet<LocalDate>()
+    }
+
+    private val sessions = Sessions()
+    private val scheduler = Scheduler()
+    private val notifier = Notifier()
+    private val manager = ParkingSessionManager(
+        sessions, Streets, Settings, scheduler, notifier, Clock.fixed(now, ZoneOffset.UTC),
+    )
+
+    private val draft = ParkingSession(
+        segmentId = null, cityId = "nyc", address = "Court Street", location = GeoPoint(40.0, -74.0),
+        accuracyMeters = null, side = null, parkingZoneId = null, timeZoneId = "America/New_York",
+        startedAt = now, expectedEndAt = now.plusSeconds(3600), endedAt = null, costCents = 0,
+        cleaningWindows = emptyList(),
+    )
+
+    @Test fun `only one session can be active`() = runBlocking {
+        assertNotNull(manager.start(draft))
+        assertNull(manager.start(draft))
+        assertEquals(now.plusSeconds(3000), scheduler.expiry)
+    }
+
+    @Test fun `expiry alert fires once and extending re-arms it`() = runBlocking {
+        val id = manager.start(draft)!!
+        manager.onExpiryAlarm(id)
+        manager.onExpiryAlarm(id)
+        assertEquals(1, notifier.expiryAlerts)
+        manager.extend(30)
+        assertEquals(now.plusSeconds(3600 + 1800 - 600), scheduler.expiry)
+    }
+
+    @Test fun `ending stores the cost and cancels alarms`() = runBlocking {
+        val id = manager.start(draft)!!
+        manager.end(725)
+        assertNull(scheduler.expiry)
+        assertNull(sessions.activeNow())
+        assertEquals(725L, sessions.get(id)!!.costCents)
+    }
+}

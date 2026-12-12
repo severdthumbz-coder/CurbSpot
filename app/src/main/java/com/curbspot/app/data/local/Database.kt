@@ -1,0 +1,134 @@
+package com.curbspot.app.data.local
+
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.RoomDatabase
+import androidx.room.Transaction
+import androidx.room.Update
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+/** The active session is the single row whose endedAt is null. */
+@Entity(tableName = "sessions")
+data class SessionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long,
+    val segmentId: String?,
+    val cityId: String,
+    val address: String,
+    val lat: Double,
+    val lng: Double,
+    val accuracyMeters: Float?,
+    val side: String?,
+    val parkingZoneId: String?,
+    val timeZoneId: String,
+    val startedAt: Long,
+    val expectedEndAt: Long,
+    val endedAt: Long?,
+    val costCents: Long,
+    val cleaningWindows: String,
+    val expiryNotified: Boolean,
+    val cleaningNotifiedFor: Long?,
+)
+
+@Entity(tableName = "favorites")
+data class FavoriteEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long,
+    val segmentId: String?,
+    val cityId: String,
+    val label: String,
+    val lat: Double,
+    val lng: Double,
+    val createdAt: Long,
+    val lastAlertAt: Long?,
+)
+
+@Entity(tableName = "vehicle")
+data class VehicleEntity(
+    @PrimaryKey val id: Int = SINGLE_ID,
+    val vin: String,
+    val make: String,
+    val model: String,
+    val year: Int?,
+    val color: String,
+    val plate: String,
+    val plateRegion: String,
+) {
+    companion object {
+        const val SINGLE_ID = 1
+    }
+}
+
+@Dao
+abstract class SessionDao {
+    @Query("SELECT * FROM sessions WHERE endedAt IS NULL LIMIT 1")
+    abstract fun observeActive(): Flow<SessionEntity?>
+
+    @Query("SELECT * FROM sessions ORDER BY startedAt DESC")
+    abstract fun observeAll(): Flow<List<SessionEntity>>
+
+    @Query("SELECT * FROM sessions WHERE endedAt IS NULL LIMIT 1")
+    abstract suspend fun active(): SessionEntity?
+
+    @Query("SELECT * FROM sessions WHERE id = :id")
+    abstract suspend fun get(id: Long): SessionEntity?
+
+    @Insert
+    abstract suspend fun insert(session: SessionEntity): Long
+
+    @Update
+    abstract suspend fun update(session: SessionEntity)
+
+    @Query("DELETE FROM sessions WHERE id = :id")
+    abstract suspend fun delete(id: Long)
+
+    @Transaction
+    open suspend fun insertIfIdle(session: SessionEntity): Long? =
+        if (active() == null) insert(session) else null
+}
+
+@Dao
+interface FavoriteDao {
+    @Query("SELECT * FROM favorites ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<FavoriteEntity>>
+
+    @Query("SELECT * FROM favorites WHERE id = :id")
+    suspend fun get(id: Long): FavoriteEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(favorite: FavoriteEntity): Long
+
+    @Query("DELETE FROM favorites WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("UPDATE favorites SET lastAlertAt = :at WHERE id = :id")
+    suspend fun markAlerted(id: Long, at: Long)
+}
+
+@Dao
+interface VehicleDao {
+    @Query("SELECT * FROM vehicle WHERE id = 1")
+    fun observe(): Flow<VehicleEntity?>
+
+    @Upsert
+    suspend fun upsert(vehicle: VehicleEntity)
+
+    @Query("DELETE FROM vehicle")
+    suspend fun clear()
+}
+
+/** Add a Migration (and turn on schema export) before changing entities after release. */
+@Database(
+    entities = [SessionEntity::class, FavoriteEntity::class, VehicleEntity::class],
+    version = 1,
+    exportSchema = false,
+)
+abstract class AppDatabase : RoomDatabase() {
+    abstract fun sessionDao(): SessionDao
+    abstract fun favoriteDao(): FavoriteDao
+    abstract fun vehicleDao(): VehicleDao
+}

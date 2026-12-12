@@ -1,0 +1,145 @@
+package com.curbspot.app.ui.components
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.curbspot.app.domain.logic.AvailabilityEstimator
+import com.curbspot.app.domain.model.GeoPoint
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/** Same red-to-green ramp as the map markers. */
+fun availabilityColor(spots: Int): Color =
+    Color.hsv(AvailabilityEstimator.markerHue(spots), 0.85f, 0.8f)
+
+fun chanceLabel(probability: Double): String {
+    val word = when {
+        probability >= 0.75 -> "Good"
+        probability >= 0.4 -> "Fair"
+        else -> "Low"
+    }
+    return "$word chance (${(probability * 100).toInt()}%)"
+}
+
+fun formatDateTime(at: Instant, zone: ZoneId = ZoneId.systemDefault()): String =
+    at.atZone(zone).format(DateTimeFormatter.ofPattern("EEE, MMM d, h:mm a"))
+
+fun formatMinutes(minutes: Int): String {
+    val hours = minutes / 60
+    val rest = minutes % 60
+    return when {
+        hours == 0 -> "$rest min"
+        rest == 0 -> "$hours h"
+        else -> "$hours h $rest min"
+    }
+}
+
+/** Opens the user's default map app; falls back to the browser if none handles geo links. */
+fun openInMaps(context: Context, point: GeoPoint, label: String) {
+    val position = "${point.lat},${point.lng}"
+    val geo = Uri.parse("geo:$position?q=$position(${Uri.encode(label)})")
+    val web = Uri.parse("https://www.google.com/maps/search/?api=1&query=$position")
+    for (uri in listOf(geo, web)) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+            return
+        } catch (e: ActivityNotFoundException) {
+            // Try the next option.
+        }
+    }
+    Toast.makeText(context, "No map app is installed", Toast.LENGTH_LONG).show()
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ScreenBar(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable () -> Unit = {},
+) {
+    TopAppBar(
+        title = { Text(title, maxLines = 1) },
+        navigationIcon = {
+            if (onBack != null) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+            }
+        },
+        actions = { actions() },
+    )
+}
+
+@Composable
+fun Section(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Card(modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            content()
+        }
+    }
+}
+
+@Composable
+fun WarningCard(text: String, modifier: Modifier = Modifier) {
+    Card(
+        modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+    ) {
+        Text(text, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer)
+    }
+}
+
+@Composable
+fun DemoDataNotice(modifier: Modifier = Modifier) {
+    Text(
+        "Demo data: availability and rules are simulated. Always follow posted signs.",
+        modifier = modifier.fillMaxWidth()
+            .background(MaterialTheme.colorScheme.tertiaryContainer)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        color = MaterialTheme.colorScheme.onTertiaryContainer,
+        style = MaterialTheme.typography.labelMedium,
+    )
+}
+
+@Composable
+fun SpotDot(spots: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(14.dp).background(availabilityColor(spots), CircleShape))
+    }
+}
+
+@Composable
+fun Loading() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+}

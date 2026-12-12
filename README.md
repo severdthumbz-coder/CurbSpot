@@ -1,0 +1,131 @@
+# CurbSpot
+
+Android app for finding on-street parking and keeping track of where you parked.
+Kotlin, Jetpack Compose, Google Maps, MVVM, Room, Hilt, AlarmManager, WorkManager, geofencing.
+
+> **All parking data in this build is simulated.** Availability, curb rules, construction, signage,
+> speed limits, speed bumps, school frontage and zone IDs are generated. Street names are real and
+> coordinates approximate. Do not park by it: follow posted signs.
+
+## Setup
+
+1. Install a current Android Studio with the Android SDK Platform 36. Use JDK 17 or newer.
+2. In Google Cloud, enable **Maps SDK for Android** and create an API key. Restrict it to package
+   `com.curbspot.app` and your signing certificate's SHA-1.
+3. Open the project folder, then add to `local.properties` (see `local.properties.example`):
+   ```
+   MAPS_API_KEY=your_key_here
+   ```
+4. Sync and run on a device or emulator **with Google Play services** (API 26+).
+
+```
+./gradlew testDebugUnitTest assembleDebug
+```
+
+On macOS or Linux, run `chmod +x gradlew` first if the executable bit was lost on unzip.
+
+### Build status
+
+The Android build has **not** been run: the authoring environment could not reach the Android SDK or
+the Maven repositories. What was checked there:
+
+- The Android-free code (domain logic, session manager, mock feeds, street repository) compiled with
+  Kotlin 2.2.20, and its 18 unit tests passed.
+- All Kotlin files were parsed with no syntax errors. Android and Jetpack API calls and dependency
+  version compatibility were reviewed by hand only, so expect the first sync to possibly need fixes.
+
+Versions in `gradle/libs.versions.toml` are a deliberately conservative set, not the newest releases.
+
+## Scripts and CI
+
+- `create-curbspot.bat [folder]` (distributed separately) writes this project, builds it if an SDK
+  and Java are present, and can create a private GitHub repository and push.
+- `build-android.bat` (wrapper over `build-android.ps1`) builds locally: no argument for a debug
+  APK, or any of `release`, `install`, `launch`, `clean`, `test`, `device=<serial>`, `jdk=<path>`.
+  `release` needs `CURBSPOT_KEYSTORE`, `CURBSPOT_KEYSTORE_PASSWORD`, `CURBSPOT_KEY_ALIAS` and
+  `CURBSPOT_KEY_PASSWORD`.
+- `.github/workflows/android.yml` runs the unit tests and builds a debug APK on every push.
+- `check-ci.bat` waits for the run for the current commit, then saves the APK to `apk\` or the
+  failing log to `ci-failure.log`. Needs git and a signed-in GitHub CLI. `/nowait` only reports.
+- For Maps in CI builds, set the `MAPS_API_KEY` repository secret. The key is embedded in the APK,
+  so keep it restricted.
+
+## Try it
+
+- **Search:** pick a city, enter an address such as `Valencia Street` with San Francisco selected.
+- **Night mode:** the sun/moon icon on Search, or Settings.
+- **Reminders:** Park Here with a 15-minute duration and set the expiry warning to 10 minutes.
+- **One-mile alert:** save a favorite, grant "Allow all the time", then on an emulator move the
+  location more than a mile away and back. Delivery can lag by a few minutes, and repeat alerts for a
+  favorite are held for 6 hours.
+
+## Structure
+
+```
+app/src/main/java/com/curbspot/app/
+  CurbSpotApp.kt, MainActivity.kt
+  domain/            no Android imports
+    model/           data classes
+    logic/           estimator, curb schedule, reminders, history, VIN, money, distance
+    repository/      interfaces used by ViewModels and the session manager
+    ParkingSessionManager.kt
+  data/
+    source/          CityDataSources.kt  <-- live feeds plug in here
+    source/mock/     simulated feeds
+    repository/      street, Room, DataStore, geocoder, fused location
+    local/           Room database
+  background/        alarms, notifications, boot restore worker, geofences
+  di/                Hilt modules (CityDataModule chooses mock or live)
+  ui/                navigation, theme, components, permissions, one folder per screen
+app/src/test/        unit tests
+```
+
+## Connecting real data
+
+Implement an interface in `data/source/CityDataSources.kt` and change its `@Binds` line in
+`CityDataModule` (`di/Modules.kt`). Screens don't change.
+
+| Interface | Possible real source | Notes |
+|---|---|---|
+| `OccupancySource` | Los Angeles: LADOT "Parking Meter Occupancy" on data.lacity.org | Metered spaces with sensors only. Check that the feed is current. Elsewhere you need city sensors or a commercial provider. |
+| `CurbRulesSource` | New York: "Parking Regulation Locations and Signs" (data.cityofnewyork.us, `nfid-uabd`) and the DOT alternate-side suspension calendar (.ics) at nyc.gov/asp | Sign text has to be parsed into schedules. Weather suspensions are announced separately. |
+| | San Francisco: "Street Sweeping Schedule" (`yhqp-riqs`) and "Parking regulations" (`hi6h-neyh`) on data.sfgov.org | |
+| | Los Angeles: "LADOT Metered Parking Inventory & Policies" on data.lacity.org | Rates, time limits and meter IDs. |
+| `StreetGeometrySource` | City street centerline data | Curb capacity usually has to be derived. |
+| `StreetWorksSource` | City street-works or excavation permit data | A permit is not proof a lane is closed. |
+| `RoadAttributesSource` | City DOT speed-limit and traffic-calming inventories | |
+
+The last three rows are categories: no specific dataset was verified for them. School frontage rules
+come from posted signs. No public feed of pay-by-phone zone IDs was identified; ask the city's meter
+operator. Check each dataset's license and freshness before shipping.
+
+`StreetRepositoryImpl` is where caching, timeouts, offline behaviour and a "no data" state belong.
+The UI currently assumes a feed always answers. Set `OccupancySource.isSimulated = false` only for
+observed data.
+
+## How it behaves
+
+- **Estimate:** open spaces = capacity x (1 - occupancy), zeroed for a side under construction,
+  no-standing or cleaning. Chance = 1 - e^(-expected), capped at 97%. It is an uncalibrated heuristic.
+- **Marker colour:** red at 0 spaces through yellow to green at 6 or more.
+- **Reminders:** exact alarms when allowed, otherwise inexact and possibly late. Alarms are restored
+  after reboot, app update and clock changes. A force-stopped app gets nothing until reopened.
+- **Permissions:** notifications are requested when you start parking; background location only after
+  an in-app disclosure.
+- **Privacy:** data stays on the device; backup and device transfer are disabled. The database is not
+  separately encrypted.
+
+## Limits
+
+- One active session and one vehicle. Vehicle details are stored but not used elsewhere.
+- Cleaning reminders need a session started from a spot with rules and a side selected.
+- Mock cleaning suspensions cover only Jan 1, Jul 4 and Dec 25.
+- At most 100 favorites get geofences.
+- Android 14+ lets users swipe away the ongoing timer notification.
+- UI strings are hardcoded in English. There are no instrumented or UI tests.
+- Room has no migrations yet (schema version 1).
+
+## Before publishing on Google Play
+
+Background location needs a Play Console declaration, a privacy policy and usually a demo video.
+If it is rejected, remove `ACCESS_BACKGROUND_LOCATION` and the geofence feature.

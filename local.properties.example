@@ -1,0 +1,2 @@
+# Copy to local.properties (Android Studio adds sdk.dir itself).
+MAPS_API_KEY=YOUR_GOOGLE_MAPS_ANDROID_API_KEY

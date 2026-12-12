@@ -1,0 +1,235 @@
+package com.curbspot.app.ui.search
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.curbspot.app.domain.logic.CurbSchedule
+import com.curbspot.app.domain.model.GeoPoint
+import com.curbspot.app.domain.model.ThemeMode
+import com.curbspot.app.ui.components.DemoDataNotice
+import com.curbspot.app.ui.components.ParkingMap
+import com.curbspot.app.ui.components.ScreenBar
+import com.curbspot.app.ui.components.Section
+import com.curbspot.app.ui.components.SpotDot
+import com.curbspot.app.ui.components.chanceLabel
+import com.curbspot.app.ui.permissions.rememberLocationRequest
+import com.curbspot.app.ui.permissions.rememberPermissionStatus
+import com.curbspot.app.ui.theme.LocalDarkTheme
+import kotlinx.coroutines.delay
+
+@Composable
+fun SearchScreen(
+    onOpenSpot: (String, String?) -> Unit,
+    onOpenStats: (String, GeoPoint, String?) -> Unit,
+    onOpenSettings: () -> Unit,
+    viewModel: SearchViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val focus = LocalFocusManager.current
+    val lifecycle = LocalLifecycleOwner.current
+    val dark = LocalDarkTheme.current
+    val (permissions, refreshPermissions) = rememberPermissionStatus()
+    val requestLocation = rememberLocationRequest { granted ->
+        refreshPermissions()
+        if (granted) viewModel.locate()
+    }
+
+    LaunchedEffect(Unit) {
+        if (!permissions.location) requestLocation()
+    }
+    LaunchedEffect(lifecycle) {
+        lifecycle.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                viewModel.refresh()
+                delay(60_000)
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        ScreenBar("Find parking") {
+            IconButton(onClick = { viewModel.setTheme(if (dark) ThemeMode.DAY else ThemeMode.NIGHT) }) {
+                Icon(
+                    if (dark) Icons.Default.LightMode else Icons.Default.DarkMode,
+                    contentDescription = if (dark) "Switch to day mode" else "Switch to night mode",
+                )
+            }
+            IconButton(onClick = onOpenSettings) {
+                Icon(Icons.Default.Settings, contentDescription = "Settings")
+            }
+        }
+
+        Row(Modifier.padding(horizontal = 16.dp)) {
+            var expanded by remember { mutableStateOf(false) }
+            Box {
+                AssistChip(onClick = { expanded = true }, label = { Text("City: ${state.city.name}") })
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    state.cities.forEach { city ->
+                        DropdownMenuItem(
+                            text = { Text(city.name) },
+                            onClick = {
+                                expanded = false
+                                viewModel.selectCity(city.id)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = state.query,
+            onValueChange = viewModel::onQueryChange,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            label = { Text("Destination address") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = {
+                focus.clearFocus()
+                viewModel.search()
+            }),
+            trailingIcon = {
+                IconButton(onClick = {
+                    focus.clearFocus()
+                    viewModel.search()
+                }) { Icon(Icons.Default.Search, contentDescription = "Search") }
+            },
+        )
+        if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
+
+        Box(Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp)) {
+            ParkingMap(
+                target = state.cameraTarget,
+                modifier = Modifier.fillMaxSize(),
+                userLocation = state.userLocation,
+                reports = state.reports,
+                onReportClick = { onOpenSpot(it.segment.id, null) },
+            )
+        }
+        DemoDataNotice()
+
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        if (permissions.location) viewModel.locate() else requestLocation()
+                    }) {
+                        Icon(Icons.Default.MyLocation, contentDescription = null)
+                        Text(" My location")
+                    }
+                    OutlinedButton(onClick = {
+                        onOpenStats(
+                            state.city.id,
+                            state.cameraTarget,
+                            state.destination?.report?.segment?.streetName,
+                        )
+                    }) {
+                        Icon(Icons.Default.BarChart, contentDescription = null)
+                        Text(" Area stats")
+                    }
+                }
+            }
+            item { OutlinedButton(onClick = viewModel::showCity) { Text("Show ${state.city.name}") } }
+            state.message?.let { message ->
+                item { Text(message, color = MaterialTheme.colorScheme.error) }
+            }
+            state.destination?.let { destination ->
+                item {
+                    DestinationCard(destination) {
+                        onOpenSpot(destination.report.segment.id, destination.label)
+                    }
+                }
+            }
+            items(
+                state.reports.filter { it.segment.id != state.destination?.report?.segment?.id },
+                key = { it.segment.id },
+            ) { report ->
+                ListItem(
+                    modifier = Modifier.clickable { onOpenSpot(report.segment.id, null) },
+                    leadingContent = { SpotDot(report.estimate.totalSpots) },
+                    headlineContent = { Text(report.segment.displayName) },
+                    supportingContent = {
+                        Text("${report.estimate.totalSpots} spots, ${chanceLabel(report.estimate.probability)}")
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DestinationCard(destination: DestinationResult, onDetails: () -> Unit) {
+    val report = destination.report
+    Section(destination.label, Modifier.clickable(onClick = onDetails)) {
+        Text(
+            "About ${report.estimate.totalSpots} open spots on ${report.segment.streetName}",
+            style = MaterialTheme.typography.titleLarge,
+        )
+        Text(chanceLabel(report.estimate.probability))
+        report.estimate.sides.forEach { side ->
+            val note = side.blockedReason?.let { " ($it)" }.orEmpty()
+            Text("${side.side.label}: ${side.estimatedSpots} of ${side.spaces}$note")
+        }
+        val rules = report.segment.alternateSide
+        if (rules.isNotEmpty()) {
+            val recommended = destination.recommendedSide
+            Text(
+                if (recommended != null) {
+                    "Alternate-side parking: use the ${recommended.label.lowercase()}"
+                } else {
+                    "Alternate-side parking: both sides are being cleaned now"
+                },
+                style = MaterialTheme.typography.titleSmall,
+            )
+            rules.forEach { Text("Move from ${it.side.label.lowercase()}: ${CurbSchedule.describe(it.window)}") }
+        }
+        OutlinedButton(onClick = onDetails) { Text("Spot details") }
+    }
+}

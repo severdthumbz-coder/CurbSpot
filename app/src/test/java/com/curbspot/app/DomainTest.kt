@@ -1,0 +1,186 @@
+package com.curbspot.app
+
+import com.curbspot.app.data.repository.StreetRepositoryImpl
+import com.curbspot.app.data.source.mock.MockCurbRulesSource
+import com.curbspot.app.data.source.mock.MockGeometrySource
+import com.curbspot.app.data.source.mock.MockOccupancySource
+import com.curbspot.app.data.source.mock.MockRoadAttributesSource
+import com.curbspot.app.data.source.mock.MockStreetWorksSource
+import com.curbspot.app.domain.logic.AvailabilityEstimator
+import com.curbspot.app.domain.logic.CurbSchedule
+import com.curbspot.app.domain.logic.Geo
+import com.curbspot.app.domain.logic.HistoryFilter
+import com.curbspot.app.domain.logic.HistoryQuery
+import com.curbspot.app.domain.logic.HistorySort
+import com.curbspot.app.domain.logic.Money
+import com.curbspot.app.domain.logic.NearbyAlertPolicy
+import com.curbspot.app.domain.logic.ReminderPlanner
+import com.curbspot.app.domain.logic.Vin
+import com.curbspot.app.domain.model.Favorite
+import com.curbspot.app.domain.model.GeoPoint
+import com.curbspot.app.domain.model.ParkingSession
+import com.curbspot.app.domain.model.StreetSide
+import com.curbspot.app.domain.model.WeeklyWindow
+import java.time.Clock
+import java.time.DayOfWeek
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DomainTest {
+
+    private val zone = ZoneId.of("America/New_York")
+
+    /** 2026-03-02 is a Monday. */
+    private fun at(month: Int, day: Int, hour: Int, minute: Int = 0): Instant =
+        ZonedDateTime.of(2026, month, day, hour, minute, 0, 0, zone).toInstant()
+
+    private val monday = WeeklyWindow(setOf(DayOfWeek.MONDAY), LocalTime.of(8, 30), LocalTime.of(10, 0))
+
+    private fun session(
+        start: Instant,
+        end: Instant = start.plus(Duration.ofHours(2)),
+        address: String = "Court Street",
+        cost: Long = 0,
+        ended: Instant? = null,
+        windows: List<WeeklyWindow> = emptyList(),
+    ) = ParkingSession(
+        segmentId = null, cityId = "nyc", address = address, location = GeoPoint(40.0, -74.0),
+        accuracyMeters = 5f, side = StreetSide.NORTH, parkingZoneId = null, timeZoneId = zone.id,
+        startedAt = start, expectedEndAt = end, endedAt = ended, costCents = cost, cleaningWindows = windows,
+    )
+
+    @Test fun `next cleaning is the coming Monday`() {
+        val next = CurbSchedule.nextStartingAfter(listOf(monday), at(3, 3, 12), zone)
+        assertEquals(at(3, 9, 8, 30), next?.start)
+    }
+
+    @Test fun `next cleaning keeps wall clock time across spring forward`() {
+        // US clocks move forward on 2026-03-08.
+        val next = CurbSchedule.nextStartingAfter(listOf(monday), at(3, 7, 12), zone)!!
+        assertEquals(LocalTime.of(8, 30), next.start.atZone(zone).toLocalTime())
+    }
+
+    @Test fun `suspended date is skipped`() {
+        val skipped = at(3, 9, 0).atZone(zone).toLocalDate()
+        val next = CurbSchedule.nextStartingAfter(listOf(monday), at(3, 3, 12), zone, setOf(skipped))
+        assertEquals(at(3, 16, 8, 30), next?.start)
+    }
+
+    @Test fun `overnight window stays active after midnight`() {
+        val night = WeeklyWindow(setOf(DayOfWeek.MONDAY), LocalTime.of(23, 0), LocalTime.of(2, 0))
+        assertNotNull(CurbSchedule.activeAt(listOf(night), at(3, 3, 1), zone))
+        assertNull(CurbSchedule.activeAt(listOf(night), at(3, 3, 3), zone))
+    }
+
+    @Test fun `windows survive the storage round trip`() {
+        val windows = listOf(monday, monday.copy(days = setOf(DayOfWeek.TUESDAY, DayOfWeek.FRIDAY)))
+        assertEquals(windows, CurbSchedule.decode(CurbSchedule.encode(windows)))
+        assertTrue(CurbSchedule.decode("").isEmpty())
+    }
+
+    @Test fun `cleaning reminder is one lead time early`() {
+        val s = session(at(3, 1, 12), windows = listOf(monday))
+        val reminder = ReminderPlanner.cleaning(s, at(3, 1, 12), 60, emptySet())!!
+        assertEquals(at(3, 2, 7, 30), reminder.triggerAt)
+        assertEquals(at(3, 2, 8, 30), reminder.eventAt)
+    }
+
+    @Test fun `parking during cleaning warns immediately then moves to next week`() {
+        val now = at(3, 2, 9)
+        val s = session(now, windows = listOf(monday))
+        val first = ReminderPlanner.cleaning(s, now, 60, emptySet())!!
+        assertEquals(now, first.triggerAt)
+        val second = ReminderPlanner.cleaning(s.copy(cleaningNotifiedFor = first.eventAt), now, 60, emptySet())!!
+        assertEquals(at(3, 9, 8, 30), second.eventAt)
+    }
+
+    @Test fun `early warning is not repeated for the same window`() {
+        val now = at(3, 2, 8)
+        val s = session(now, windows = listOf(monday)).copy(cleaningNotifiedFor = at(3, 2, 8, 30))
+        assertEquals(at(3, 9, 8, 30), ReminderPlanner.cleaning(s, now, 60, emptySet())!!.eventAt)
+    }
+
+    @Test fun `expiry reminder handles short and overdue sessions`() {
+        val now = at(3, 2, 12)
+        val short = session(now, end = now.plusSeconds(300))
+        assertEquals(now, ReminderPlanner.expiry(short, now, 10)!!.triggerAt)
+        assertNull(ReminderPlanner.expiry(short, now.plusSeconds(600), 10))
+        assertNull(ReminderPlanner.expiry(short.copy(expiryNotified = true), now, 10))
+    }
+
+    @Test fun `vin format`() {
+        assertNull(Vin.error("1hgcm82633a004352"))
+        assertNotNull(Vin.error("1HGCM82633A00435"))
+        assertNotNull(Vin.error("1HGCM82633A00435O"))
+        assertNotNull(Vin.error("1HGCM82633A00435!"))
+    }
+
+    @Test fun `money parsing`() {
+        assertEquals(0L, Money.parseCents(""))
+        assertEquals(1250L, Money.parseCents("12.5"))
+        assertEquals(1250L, Money.parseCents("$12,50"))
+        assertNull(Money.parseCents("-1"))
+        assertNull(Money.parseCents("1.234"))
+        assertNull(Money.parseCents("."))
+        assertEquals("$12.05", Money.format(1205))
+    }
+
+    @Test fun `history sorts, searches and totals`() {
+        val a = session(at(2, 10, 9), address = "Bedford Avenue", cost = 500, ended = at(2, 10, 10))
+        val b = session(at(3, 1, 9), address = "Amsterdam Avenue", cost = 250, ended = at(3, 1, 10))
+        val active = session(at(3, 2, 9), cost = 100)
+        val all = listOf(a, b, active)
+        val now = at(3, 2, 12)
+        assertEquals(listOf(b, a), HistoryQuery.apply(all, HistoryFilter(), now, zone))
+        assertEquals(listOf(b, a), HistoryQuery.apply(all, HistoryFilter(sort = HistorySort.LOCATION), now, zone))
+        assertEquals(listOf(a), HistoryQuery.apply(all, HistoryFilter(query = "bedford"), now, zone))
+        val spend = HistoryQuery.spend(all, now, zone)
+        assertEquals(850L, spend.totalCents)
+        assertEquals(350L, spend.thisMonthCents)
+        assertEquals(listOf(500L, 750L, 850L), spend.cumulative.map { it.totalCents })
+    }
+
+    @Test fun `nearby alert respects cooldown and existing parking`() {
+        val now = at(3, 2, 12)
+        val favorite = Favorite(1, null, "nyc", "Home", GeoPoint(40.0, -74.0), now)
+        assertTrue(NearbyAlertPolicy.shouldAlert(favorite, null, now))
+        assertTrue(!NearbyAlertPolicy.shouldAlert(favorite.copy(lastAlertAt = now.minusSeconds(60)), null, now))
+        assertTrue(!NearbyAlertPolicy.shouldAlert(favorite, session(now), now))
+    }
+
+    @Test fun `distance and marker colour`() {
+        assertEquals(1112.0, Geo.distanceMeters(GeoPoint(40.0, -74.0), GeoPoint(40.01, -74.0)), 2.0)
+        assertEquals(0f, AvailabilityEstimator.markerHue(0), 0f)
+        assertEquals(60f, AvailabilityEstimator.markerHue(3), 0f)
+        assertEquals(120f, AvailabilityEstimator.markerHue(40), 0f)
+    }
+
+    @Test fun `mock repository is deterministic and internally consistent`() = runBlocking {
+        val repository = StreetRepositoryImpl(
+            MockGeometrySource(), MockOccupancySource(), MockCurbRulesSource(), MockStreetWorksSource(),
+            MockRoadAttributesSource(), Clock.fixed(at(3, 2, 9), ZoneOffset.UTC),
+        )
+        for (city in repository.cities()) {
+            val reports = repository.search(city.id, city.center, "Test | Street")
+            assertTrue(reports.size >= 5)
+            assertEquals(reports.size, reports.map { it.segment.id }.toSet().size)
+            for (report in reports) {
+                assertEquals(report, repository.report(report.segment.id))
+                assertEquals(report.estimate.sides.sumOf { it.estimatedSpots }, report.estimate.totalSpots)
+                assertTrue(report.estimate.probability in 0.0..0.97)
+                assertTrue(report.estimate.sides.all { it.blockedReason == null || it.estimatedSpots == 0 })
+            }
+        }
+        assertNull(repository.report("garbage"))
+    }
+}

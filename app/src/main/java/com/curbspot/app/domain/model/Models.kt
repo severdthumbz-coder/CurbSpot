@@ -1,0 +1,141 @@
+package com.curbspot.app.domain.model
+
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+
+data class GeoPoint(val lat: Double, val lng: Double)
+
+/** [timeZoneId] matters: curb rules are always evaluated in the city's local time, not the phone's. */
+data class City(val id: String, val name: String, val center: GeoPoint, val timeZoneId: String)
+
+enum class StreetSide(val label: String) {
+    NORTH("North side"),
+    SOUTH("South side"),
+    EAST("East side"),
+    WEST("West side"),
+}
+
+/** A weekly recurring window. An [end] at or before [start] means the window runs past midnight. */
+data class WeeklyWindow(val days: Set<DayOfWeek>, val start: LocalTime, val end: LocalTime)
+
+data class AlternateSideRule(val side: StreetSide, val window: WeeklyWindow)
+
+/** No-standing / no-parking zone. A null [window] means the restriction applies at all times. */
+data class Restriction(val side: StreetSide, val description: String, val window: WeeklyWindow?)
+
+data class ConstructionNotice(
+    val description: String,
+    val sides: Set<StreetSide>,
+    val startDate: LocalDate,
+    val endDate: LocalDate,
+)
+
+data class Sign(val side: StreetSide, val text: String)
+
+data class SchoolParking(
+    val schoolName: String,
+    val side: StreetSide,
+    val permitted: Boolean,
+    val condition: String,
+)
+
+data class PublicParking(val zoneId: String, val ratePerHourCents: Long, val maxStayMinutes: Int?)
+
+data class SideCapacity(val side: StreetSide, val spaces: Int)
+
+data class StreetSegment(
+    val id: String,
+    val cityId: String,
+    val streetName: String,
+    val blockLabel: String,
+    val location: GeoPoint,
+    val sides: List<SideCapacity>,
+    val alternateSide: List<AlternateSideRule>,
+    val restrictions: List<Restriction>,
+    val construction: List<ConstructionNotice>,
+    val signs: List<Sign>,
+    val schoolParking: List<SchoolParking>,
+    val speedLimitMph: Int,
+    val speedBumps: Int,
+    val publicParking: PublicParking?,
+) {
+    val displayName: String get() = "$streetName ($blockLabel)"
+}
+
+data class SideAvailability(
+    val side: StreetSide,
+    val estimatedSpots: Int,
+    val spaces: Int,
+    /** Why the side is currently unusable, or null if parking is allowed. */
+    val blockedReason: String?,
+)
+
+data class AvailabilityEstimate(
+    val sides: List<SideAvailability>,
+    val totalSpots: Int,
+    /** Chance of finding at least one space, 0..1. */
+    val probability: Double,
+    val asOf: Instant,
+    val isSimulated: Boolean,
+)
+
+data class StreetReport(val segment: StreetSegment, val estimate: AvailabilityEstimate)
+
+data class Place(val label: String, val location: GeoPoint, val streetName: String?)
+
+data class LocationFix(val point: GeoPoint, val accuracyMeters: Float?)
+
+data class ParkingSession(
+    val id: Long = 0,
+    val segmentId: String?,
+    val cityId: String,
+    val address: String,
+    val location: GeoPoint,
+    val accuracyMeters: Float?,
+    val side: StreetSide?,
+    val parkingZoneId: String?,
+    val timeZoneId: String,
+    val startedAt: Instant,
+    val expectedEndAt: Instant,
+    val endedAt: Instant?,
+    val costCents: Long,
+    /** Snapshot of the cleaning rules for the parked side, so reminders survive reboot while offline. */
+    val cleaningWindows: List<WeeklyWindow>,
+    val expiryNotified: Boolean = false,
+    /** Start of the last cleaning window we already warned about. */
+    val cleaningNotifiedFor: Instant? = null,
+) {
+    val isActive: Boolean get() = endedAt == null
+}
+
+data class Favorite(
+    val id: Long = 0,
+    val segmentId: String?,
+    val cityId: String,
+    val label: String,
+    val location: GeoPoint,
+    val createdAt: Instant,
+    val lastAlertAt: Instant? = null,
+)
+
+data class Vehicle(
+    val vin: String,
+    val make: String,
+    val model: String,
+    val year: Int?,
+    val color: String,
+    val plate: String,
+    val plateRegion: String,
+)
+
+enum class ThemeMode(val label: String) { SYSTEM("System"), DAY("Day"), NIGHT("Night") }
+
+data class AppSettings(
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val cityId: String = "nyc",
+    val cleaningLeadMinutes: Int = 60,
+    val expiryLeadMinutes: Int = 10,
+    val nearbyAlertsEnabled: Boolean = true,
+)

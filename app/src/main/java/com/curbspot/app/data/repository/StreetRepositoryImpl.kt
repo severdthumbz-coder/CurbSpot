@@ -1,0 +1,85 @@
+package com.curbspot.app.data.repository
+
+import com.curbspot.app.data.source.BlockGeometry
+import com.curbspot.app.data.source.CurbRulesSource
+import com.curbspot.app.data.source.OccupancySource
+import com.curbspot.app.data.source.RoadAttributesSource
+import com.curbspot.app.data.source.StreetGeometrySource
+import com.curbspot.app.data.source.StreetWorksSource
+import com.curbspot.app.domain.logic.AvailabilityEstimator
+import com.curbspot.app.domain.model.City
+import com.curbspot.app.domain.model.GeoPoint
+import com.curbspot.app.domain.model.StreetReport
+import com.curbspot.app.domain.model.StreetSegment
+import com.curbspot.app.domain.repository.StreetRepository
+import java.time.Clock
+import java.time.LocalDate
+import java.time.ZoneId
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Joins the city feeds into street reports. A live implementation should add caching, timeouts and
+ * a "data unavailable" result here; the mocks never fail or block.
+ */
+@Singleton
+class StreetRepositoryImpl @Inject constructor(
+    private val geometry: StreetGeometrySource,
+    private val occupancy: OccupancySource,
+    private val curbRules: CurbRulesSource,
+    private val works: StreetWorksSource,
+    private val road: RoadAttributesSource,
+    private val clock: Clock,
+) : StreetRepository {
+
+    override fun cities(): List<City> = geometry.cities
+
+    override fun city(cityId: String): City =
+        geometry.cities.firstOrNull { it.id == cityId } ?: geometry.cities.first()
+
+    override suspend fun search(cityId: String, destination: GeoPoint, streetName: String?): List<StreetReport> =
+        geometry.blocksAround(cityId, destination, streetName).map { report(it) }
+
+    override suspend fun nearby(cityId: String, center: GeoPoint): List<StreetReport> =
+        geometry.blocksAround(cityId, center, "Demo street").map { report(it) }
+
+    override suspend fun report(segmentId: String): StreetReport? =
+        geometry.block(segmentId)?.let { report(it) }
+
+    override suspend fun findStreet(cityId: String, query: String): StreetReport? =
+        geometry.findByName(cityId, query)?.let { report(it) }
+
+    override suspend fun suspendedDates(cityId: String): Set<LocalDate> = curbRules.suspendedDates(cityId)
+
+    private suspend fun report(block: BlockGeometry): StreetReport {
+        val zone = ZoneId.of(city(block.cityId).timeZoneId)
+        val now = clock.instant()
+        val rules = curbRules.rules(block)
+        val attributes = road.attributes(block)
+        val segment = StreetSegment(
+            id = block.id,
+            cityId = block.cityId,
+            streetName = block.streetName,
+            blockLabel = block.blockLabel,
+            location = block.location,
+            sides = block.sides,
+            alternateSide = rules.alternateSide,
+            restrictions = rules.restrictions,
+            construction = works.construction(block, now.atZone(zone).toLocalDate()),
+            signs = rules.signs,
+            schoolParking = rules.schoolParking,
+            speedLimitMph = attributes.speedLimitMph,
+            speedBumps = attributes.speedBumps,
+            publicParking = rules.publicParking,
+        )
+        val estimate = AvailabilityEstimator.estimate(
+            segment = segment,
+            occupancyBySide = occupancy.occupancy(block, now),
+            at = now,
+            zone = zone,
+            suspendedDates = curbRules.suspendedDates(block.cityId),
+            isSimulated = occupancy.isSimulated,
+        )
+        return StreetReport(segment, estimate)
+    }
+}

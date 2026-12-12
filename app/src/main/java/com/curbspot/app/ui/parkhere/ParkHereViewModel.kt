@@ -1,0 +1,238 @@
+package com.curbspot.app.ui.parkhere
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.curbspot.app.domain.ParkingSessionManager
+import com.curbspot.app.domain.logic.CurbSchedule
+import com.curbspot.app.domain.logic.Geo
+import com.curbspot.app.domain.logic.Money
+import com.curbspot.app.domain.model.AlternateSideRule
+import com.curbspot.app.domain.model.GeoPoint
+import com.curbspot.app.domain.model.LocationFix
+import com.curbspot.app.domain.model.ParkingSession
+import com.curbspot.app.domain.model.StreetSide
+import com.curbspot.app.domain.repository.GeocodingRepository
+import com.curbspot.app.domain.repository.LocationRepository
+import com.curbspot.app.domain.repository.SessionRepository
+import com.curbspot.app.domain.repository.SettingsRepository
+import com.curbspot.app.domain.repository.StreetRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class ParkForm(
+    val loading: Boolean = true,
+    val address: String = "",
+    /** True when the address came from reverse geocoding, so a new fix may replace it. */
+    val addressIsAuto: Boolean = false,
+    val cityId: String = "",
+    val timeZoneId: String = "",
+    val segmentId: String? = null,
+    val zoneId: String? = null,
+    val sides: List<StreetSide> = emptyList(),
+    val side: StreetSide? = null,
+    val rules: List<AlternateSideRule> = emptyList(),
+    val maxStayMinutes: Int? = null,
+    val durationMinutes: Int = 60,
+    val cost: String = "",
+    val spotLocation: GeoPoint? = null,
+    val fix: LocationFix? = null,
+    val useSpotLocation: Boolean = false,
+    val locating: Boolean = false,
+    val error: String? = null,
+) {
+    /** What will be saved as the car's position. */
+    val carLocation: GeoPoint?
+        get() = if (useSpotLocation) spotLocation else fix?.point ?: spotLocation
+
+    val farFromSpot: Boolean
+        get() = spotLocation != null && fix != null &&
+            Geo.distanceMeters(spotLocation, fix.point) > FAR_METERS
+
+    companion object {
+        const val FAR_METERS = 300.0
+    }
+}
+
+/** Loading is distinct from "no session", so the form never flashes over a running timer. */
+data class ActiveState(val loaded: Boolean = false, val session: ParkingSession? = null)
+
+@HiltViewModel
+class ParkHereViewModel @Inject constructor(
+    savedState: SavedStateHandle,
+    private val streets: StreetRepository,
+    private val sessions: SessionRepository,
+    private val manager: ParkingSessionManager,
+    private val location: LocationRepository,
+    private val geocoding: GeocodingRepository,
+    private val settings: SettingsRepository,
+    private val clock: Clock,
+) : ViewModel() {
+
+    private val segmentArg: String? = savedState["segmentId"]
+    private val historyArg: Long? = savedState.get<String>("historyId")?.toLongOrNull()
+    private val labelArg: String? = savedState["label"]
+
+    private val openedForSpot = segmentArg != null || historyArg != null
+    private var startedHere = false
+
+    /** The driver asked to park somewhere else while a session is still running. */
+    val blockedByActiveSession: Boolean get() = openedForSpot && !startedHere
+
+    private val _form = MutableStateFlow(ParkForm())
+    val form = _form.asStateFlow()
+
+    val active = sessions.active.map { ActiveState(true, it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveState())
+
+    init {
+        viewModelScope.launch { prefill() }
+    }
+
+    private suspend fun prefill() {
+        val past = historyArg?.let { sessions.get(it) }
+        val segmentId = segmentArg ?: past?.segmentId
+        val report = segmentId?.let { streets.report(it) }
+        val segment = report?.segment
+        val city = streets.city(segment?.cityId ?: past?.cityId ?: settings.current().cityId)
+        val zone = ZoneId.of(city.timeZoneId)
+        val sides = segment?.sides?.map { it.side }.orEmpty()
+        val recommended = segment?.let {
+            CurbSchedule.recommendedSide(
+                sides, it.alternateSide, clock.instant(), zone, streets.suspendedDates(city.id),
+            )
+        }
+        val pastMinutes = past?.let {
+            Duration.between(it.startedAt, it.expectedEndAt).toMinutes().toInt()
+                .coerceIn(MIN_MINUTES, MAX_MINUTES)
+        }
+        _form.value = ParkForm(
+            loading = false,
+            address = labelArg ?: past?.address ?: segment?.displayName.orEmpty(),
+            cityId = city.id,
+            timeZoneId = city.timeZoneId,
+            segmentId = segment?.id,
+            zoneId = segment?.publicParking?.zoneId ?: past?.parkingZoneId,
+            sides = sides,
+            side = past?.side?.takeIf { it in sides } ?: recommended ?: sides.firstOrNull(),
+            rules = segment?.alternateSide.orEmpty(),
+            maxStayMinutes = segment?.publicParking?.maxStayMinutes,
+            durationMinutes = pastMinutes ?: 60,
+            cost = past?.let { Money.plain(it.costCents) }.orEmpty(),
+            spotLocation = past?.location ?: segment?.location,
+        )
+    }
+
+    fun locate() {
+        viewModelScope.launch {
+            _form.update { it.copy(locating = true) }
+            val fix = location.current()
+            // Never keep an earlier fix: the car may have moved since.
+            _form.update {
+                val next = it.copy(locating = false, fix = fix)
+                next.copy(useSpotLocation = next.farFromSpot)
+            }
+            val point = fix?.point ?: return@launch
+            if (_form.value.address.isBlank() || _form.value.addressIsAuto) {
+                val address = geocoding.describe(point) ?: "Parked at %.5f, %.5f".format(point.lat, point.lng)
+                _form.update {
+                    if (it.address.isBlank() || it.addressIsAuto) {
+                        it.copy(address = address, addressIsAuto = true)
+                    } else {
+                        it
+                    }
+                }
+            }
+        }
+    }
+
+    fun setAddress(value: String) = _form.update { it.copy(address = value, addressIsAuto = false) }
+    fun setSide(side: StreetSide) = _form.update { it.copy(side = side) }
+    fun setCost(value: String) = _form.update { it.copy(cost = value, error = null) }
+    fun setUseSpotLocation(use: Boolean) = _form.update { it.copy(useSpotLocation = use) }
+    fun setDuration(minutes: Int) =
+        _form.update { it.copy(durationMinutes = minutes.coerceIn(MIN_MINUTES, MAX_MINUTES)) }
+
+    fun start() {
+        val form = _form.value
+        val cents = Money.parseCents(form.cost)
+        val point = form.carLocation
+        val error = when {
+            cents == null -> "Enter the cost like 4.50"
+            point == null -> "Waiting for your location. Allow location access and try again."
+            form.address.isBlank() -> "Enter an address or a note about where you are"
+            else -> null
+        }
+        if (error != null || cents == null || point == null) {
+            _form.update { it.copy(error = error) }
+            return
+        }
+        val now: Instant = clock.instant()
+        viewModelScope.launch {
+            val id = manager.start(
+                ParkingSession(
+                    segmentId = form.segmentId,
+                    cityId = form.cityId,
+                    address = form.address.trim(),
+                    location = point,
+                    accuracyMeters = form.fix?.accuracyMeters.takeUnless { form.useSpotLocation },
+                    side = form.side,
+                    parkingZoneId = form.zoneId,
+                    timeZoneId = form.timeZoneId,
+                    startedAt = now,
+                    expectedEndAt = now.plus(Duration.ofMinutes(form.durationMinutes.toLong())),
+                    endedAt = null,
+                    costCents = cents,
+                    cleaningWindows = if (form.side == null) {
+                        emptyList()
+                    } else {
+                        CurbSchedule.windowsFor(form.rules, form.side)
+                    },
+                ),
+            )
+            if (id == null) {
+                _form.update { it.copy(error = "You already have an active session") }
+            } else {
+                startedHere = true
+                _form.update { it.copy(cost = "") }
+            }
+        }
+    }
+
+    fun extend(minutes: Int) {
+        viewModelScope.launch { manager.extend(minutes) }
+    }
+
+    /** Returns false if the text isn't a valid amount. */
+    fun saveCost(sessionId: Long, text: String): Boolean {
+        val cents = Money.parseCents(text) ?: return false
+        viewModelScope.launch { manager.setCost(sessionId, cents) }
+        return true
+    }
+
+    /** Ends the session; an unparsable cost keeps the last saved amount. */
+    fun end(costText: String) {
+        viewModelScope.launch { manager.end(Money.parseCents(costText)) }
+    }
+
+    fun now(): Instant = clock.instant()
+
+    suspend fun suspendedDates(cityId: String): Set<LocalDate> = streets.suspendedDates(cityId)
+
+    companion object {
+        const val MIN_MINUTES = 15
+        const val MAX_MINUTES = 24 * 60
+    }
+}
