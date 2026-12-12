@@ -21,6 +21,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.curbspot.app.BuildConfig
 import com.curbspot.app.domain.ParkingSessionManager
 import com.curbspot.app.domain.model.AppSettings
 import com.curbspot.app.domain.model.ThemeMode
@@ -124,6 +125,9 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewMo
                     "Availability, curb rules, construction, road attributes and zone IDs are simulated in " +
                         "this build. Address lookup and your location come from the device.",
                 )
+            }
+            Section("App version") {
+                Text("Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
             }
         }
     }

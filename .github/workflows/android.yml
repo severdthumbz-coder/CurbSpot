@@ -25,16 +25,21 @@ jobs:
           ./gradlew testDebugUnitTest assembleDebug --stacktrace
         env:
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+      # A full artifact storage quota should not mark a good build as failed.
       - name: Upload APK
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: curbspot-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 7
       - name: Upload test reports
         if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: test-reports
           path: app/build/reports/
           if-no-files-found: ignore
+          retention-days: 7

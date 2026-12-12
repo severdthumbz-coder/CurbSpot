@@ -50,14 +50,17 @@ echo CI passed. APK saved in "%CD%\apk".
 exit /b 0
 
 :no_artifact
-echo CI passed, but the APK could not be downloaded.
+echo CI passed: the app built and the tests passed.
+echo No APK could be downloaded. A full GitHub artifact storage quota is one cause:
+echo see the Upload APK step with: gh run view %RUN%
+echo To get an APK now, run: build-android.bat
 exit /b 0
 
 :failed
 call gh run view %RUN% --log-failed > ci-failure.log 2>&1
 echo CI failed. The failing step's log is in "%CD%\ci-failure.log".
 echo Compiler errors, if any:
-findstr /c:"e: " /c:"error:" /c:"What went wrong" ci-failure.log
+findstr /c:"Z e: " /c:" error: " /c:"What went wrong" /c:"##[error]" ci-failure.log
 exit /b 1
 
 :no_git

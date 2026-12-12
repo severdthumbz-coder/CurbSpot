@@ -41,28 +41,52 @@ function Stop-Build([string] $Message, [int] $Code = 2) {
 
 Set-Location -LiteralPath $PSScriptRoot
 
-# --- JDK 17+ ------------------------------------------------------------------
-if ($JdkHome) {
-    if (-not (Test-Path -LiteralPath (Join-Path $JdkHome 'bin'))) { Stop-Build "No JDK at '$JdkHome'." }
-} elseif ($env:JAVA_HOME) {
-    $JdkHome = $env:JAVA_HOME
-} elseif ($env:ProgramFiles) {
-    $studio = Join-Path $env:ProgramFiles 'Android\Android Studio\jbr'
-    if (Test-Path -LiteralPath $studio) { $JdkHome = $studio }
+# --- JDK 17 to 24 -------------------------------------------------------------
+# Gradle 8.14 cannot run on Java 25 or newer; it fails with only the version
+# number as the error message. So pick a JDK it supports, not just JAVA_HOME.
+function Get-JdkVersion([string] $Path) {
+    $releaseFile = Join-Path $Path 'release'
+    if (-not (Test-Path -LiteralPath $releaseFile)) { return 0 }
+    $match = Select-String -LiteralPath $releaseFile -Pattern '^JAVA_VERSION="(\d+)' | Select-Object -First 1
+    if (-not $match) { return 0 }
+    return [int] $match.Matches[0].Groups[1].Value
 }
 
 if ($JdkHome) {
-    $releaseFile = Join-Path $JdkHome 'release'
-    if (Test-Path -LiteralPath $releaseFile) {
-        $version = Select-String -LiteralPath $releaseFile -Pattern '^JAVA_VERSION="(\d+)' | Select-Object -First 1
-        if ($version -and [int] $version.Matches[0].Groups[1].Value -lt 17) {
-            Stop-Build "JDK 17 or newer is required; '$JdkHome' is older. Pass jdk=<path>."
+    if (-not (Test-Path -LiteralPath (Join-Path $JdkHome 'bin'))) { Stop-Build "No JDK at '$JdkHome'." }
+    $found = Get-JdkVersion $JdkHome
+    if ($found -and ($found -lt 17 -or $found -gt 24)) {
+        Stop-Build "JDK 17 to 24 is required; '$JdkHome' is JDK $found."
+    }
+} else {
+    $places = @($env:JAVA_HOME)
+    if ($env:ProgramFiles) {
+        $places += Join-Path $env:ProgramFiles 'Android\Android Studio\jbr'
+        foreach ($vendor in 'Java', 'Eclipse Adoptium', 'Microsoft', 'Zulu', 'Amazon Corretto') {
+            $root = Join-Path $env:ProgramFiles $vendor
+            if (Test-Path -LiteralPath $root) {
+                $places += Get-ChildItem -LiteralPath $root -Directory |
+                    Sort-Object Name -Descending | ForEach-Object { $_.FullName }
+            }
         }
     }
-    $env:JAVA_HOME = $JdkHome
-} elseif (-not (Get-Command java -ErrorAction SilentlyContinue)) {
-    Stop-Build 'No JDK found. Install JDK 17 or Android Studio, or pass jdk=<path>.'
+    $java = Get-Command java -ErrorAction SilentlyContinue
+    if ($java) { $places += Split-Path (Split-Path $java.Source) }
+
+    $rejected = @()
+    foreach ($place in $places) {
+        if (-not $place -or -not (Test-Path -LiteralPath (Join-Path $place 'bin'))) { continue }
+        $found = Get-JdkVersion $place
+        if ($found -ge 17 -and $found -le 24) { $JdkHome = $place; break }
+        if ($found) { $rejected += "JDK $found at $place" }
+    }
+    if (-not $JdkHome) {
+        if ($rejected) { Write-Host "Found but unusable: $($rejected -join '; ')" }
+        Stop-Build 'No JDK 17 to 24 found. Run: winget install EclipseAdoptium.Temurin.21.JDK  (or pass jdk=<path>).'
+    }
 }
+$env:JAVA_HOME = $JdkHome
+Write-Host "JDK: $JdkHome"
 
 # --- Android SDK --------------------------------------------------------------
 $sdk = $null

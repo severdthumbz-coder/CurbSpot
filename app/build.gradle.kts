@@ -21,6 +21,11 @@ val mapsApiKey: String = localProperties.getProperty("MAPS_API_KEY")
 // Release signing comes from the environment so no keystore or password is committed.
 val releaseKeystore: String? = System.getenv("CURBSPOT_KEYSTORE")?.takeIf { it.isNotBlank() }
 
+// Version numbers live in version.properties; push.bat raises the build number.
+val versionProperties = Properties().apply {
+    rootProject.file("version.properties").inputStream().use { load(it) }
+}
+
 android {
     namespace = "com.curbspot.app"
     compileSdk = 36
@@ -29,8 +34,8 @@ android {
         applicationId = "com.curbspot.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = versionProperties.getProperty("VERSION_CODE").trim().toInt()
+        versionName = versionProperties.getProperty("VERSION_NAME").trim()
         manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
         buildConfigField("boolean", "HAS_MAPS_KEY", mapsApiKey.isNotBlank().toString())
     }

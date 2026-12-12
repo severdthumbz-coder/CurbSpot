@@ -7,3 +7,5 @@ local.properties
 *.keystore
 apk/
 ci-failure.log
+# The generator lives beside the project; keep it out of the repository.
+/create-curbspot.bat

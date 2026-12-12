@@ -9,7 +9,7 @@ Kotlin, Jetpack Compose, Google Maps, MVVM, Room, Hilt, AlarmManager, WorkManage
 
 ## Setup
 
-1. Install a current Android Studio with the Android SDK Platform 36. Use JDK 17 or newer.
+1. Install a current Android Studio with the Android SDK Platform 36. Use JDK 17 to 24; Gradle 8.14 does not run on Java 25.
 2. In Google Cloud, enable **Maps SDK for Android** and create an API key. Restrict it to package
    `com.curbspot.app` and your signing certificate's SHA-1.
 3. Open the project folder, then add to `local.properties` (see `local.properties.example`):
@@ -44,6 +44,9 @@ Versions in `gradle/libs.versions.toml` are a deliberately conservative set, not
   APK, or any of `release`, `install`, `launch`, `clean`, `test`, `device=<serial>`, `jdk=<path>`.
   `release` needs `CURBSPOT_KEYSTORE`, `CURBSPOT_KEYSTORE_PASSWORD`, `CURBSPOT_KEY_ALIAS` and
   `CURBSPOT_KEY_PASSWORD`.
+- `push.bat "what changed"` raises the build number, commits, pushes and runs `check-ci.bat`.
+- `version.properties` holds the version name (edit by hand) and the build number. Both show
+  under Settings in the app.
 - `.github/workflows/android.yml` runs the unit tests and builds a debug APK on every push.
 - `check-ci.bat` waits for the run for the current commit, then saves the APK to `apk\` or the
   failing log to `ci-failure.log`. Needs git and a signed-in GitHub CLI. `/nowait` only reports.
