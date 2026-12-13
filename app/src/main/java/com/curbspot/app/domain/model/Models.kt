@@ -10,11 +10,17 @@ data class GeoPoint(val lat: Double, val lng: Double)
 /** [timeZoneId] matters: curb rules are always evaluated in the city's local time, not the phone's. */
 data class City(val id: String, val name: String, val center: GeoPoint, val timeZoneId: String)
 
-enum class StreetSide(val label: String) {
-    NORTH("North side"),
-    SOUTH("South side"),
-    EAST("East side"),
-    WEST("West side"),
+/**
+ * Left and right depend on the direction of travel, so each compass side is described for both.
+ * That stays correct on one-way and two-way streets; the app has no traffic-direction data.
+ */
+enum class StreetSide(val label: String, private val rightHeading: String, private val leftHeading: String) {
+    NORTH("North side", "west", "east"),
+    SOUTH("South side", "east", "west"),
+    EAST("East side", "north", "south"),
+    WEST("West side", "south", "north");
+
+    val drivingHint: String get() = "On your right heading $rightHeading, on your left heading $leftHeading"
 }
 
 /** A weekly recurring window. An [end] at or before [start] means the window runs past midnight. */
@@ -79,7 +85,10 @@ data class AvailabilityEstimate(
     val probability: Double,
     val asOf: Instant,
     val isSimulated: Boolean,
-)
+) {
+    /** Sides where parking is allowed now: no construction, no-standing rule or cleaning. */
+    val usableSides: List<StreetSide> get() = sides.filter { it.blockedReason == null }.map { it.side }
+}
 
 data class StreetReport(val segment: StreetSegment, val estimate: AvailabilityEstimate)
 

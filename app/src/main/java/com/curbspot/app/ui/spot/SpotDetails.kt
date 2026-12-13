@@ -168,6 +168,7 @@ fun SpotDetailsScreen(
                         report.estimate.sides.forEach { side ->
                             val note = side.blockedReason?.let { " ($it)" }.orEmpty()
                             Text("${side.side.label}: ${side.estimatedSpots} of ${side.spaces}$note")
+                            Text(side.side.drivingHint, style = MaterialTheme.typography.bodySmall)
                         }
                         Text("Estimated ${formatDateTime(report.estimate.asOf, state.zone)}")
                     }

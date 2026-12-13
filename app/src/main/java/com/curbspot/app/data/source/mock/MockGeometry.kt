@@ -98,7 +98,9 @@ class MockGeometrySource @Inject constructor() : StreetGeometrySource {
 
     private fun build(id: String, cityId: String, name: String, label: String, point: GeoPoint): BlockGeometry {
         val random = seeded(id, "geometry")
-        val pair = if (random.nextBoolean()) {
+        // Always draw the number, so the capacities below do not depend on the street name.
+        val coin = random.nextBoolean()
+        val pair = if (nycRunsEastWest(cityId, name) ?: coin) {
             listOf(StreetSide.NORTH, StreetSide.SOUTH)
         } else {
             listOf(StreetSide.EAST, StreetSide.WEST)
@@ -106,7 +108,20 @@ class MockGeometrySource @Inject constructor() : StreetGeometrySource {
         return BlockGeometry(id, cityId, name, label, point, pair.map { SideCapacity(it, random.nextInt(8, 25)) })
     }
 
+    /**
+     * A naming rule of thumb for New York: avenues run north-south, numbered streets east-west.
+     * It has exceptions (parts of Queens, for one); real orientation comes from centerline data.
+     */
+    private fun nycRunsEastWest(cityId: String, name: String): Boolean? = when {
+        cityId != "nyc" -> null
+        NUMBERED_STREET.containsMatchIn(name) -> true
+        AVENUE.containsMatchIn(name) || name == "Broadway" || name == "Court Street" -> false
+        else -> null
+    }
+
     private companion object {
+        val NUMBERED_STREET = Regex("""\d+(st|nd|rd|th)? (Street|St)\b""", RegexOption.IGNORE_CASE)
+        val AVENUE = Regex("""\b(Avenue|Ave)\b""", RegexOption.IGNORE_CASE)
         const val NEARBY_METERS = 1500.0
     }
 }

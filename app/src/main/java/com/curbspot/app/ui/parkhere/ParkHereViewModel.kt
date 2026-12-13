@@ -111,7 +111,7 @@ class ParkHereViewModel @Inject constructor(
         val sides = segment?.sides?.map { it.side }.orEmpty()
         val recommended = segment?.let {
             CurbSchedule.recommendedSide(
-                sides, it.alternateSide, clock.instant(), zone, streets.suspendedDates(city.id),
+                report.estimate.usableSides, it.alternateSide, clock.instant(), zone, streets.suspendedDates(city.id),
             )
         }
         val pastMinutes = past?.let {

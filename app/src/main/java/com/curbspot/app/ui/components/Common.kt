@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import com.curbspot.app.domain.logic.AvailabilityEstimator
 import com.curbspot.app.domain.model.GeoPoint
@@ -102,8 +103,12 @@ fun ScreenBar(
 
 @Composable
 fun Section(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Card(modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Card(
+        modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             content()
         }
@@ -130,6 +135,20 @@ fun DemoDataNotice(modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.onTertiaryContainer,
         style = MaterialTheme.typography.labelMedium,
     )
+}
+
+/** Open-spot count on the same red-to-green ramp as the map. */
+@Composable
+fun SpotBadge(spots: Int, modifier: Modifier = Modifier) {
+    val color = availabilityColor(spots)
+    Box(modifier.size(44.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
+        Text(
+            spots.toString(),
+            // Yellow and green need dark digits; red needs white.
+            color = if (color.luminance() > 0.3f) Color.Black else Color.White,
+            style = MaterialTheme.typography.titleMedium,
+        )
+    }
 }
 
 @Composable

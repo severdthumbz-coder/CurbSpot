@@ -97,26 +97,60 @@ class AndroidGeocodingRepository @Inject constructor(
     @ApplicationContext private val context: Context,
 ) : GeocodingRepository {
 
-    @Suppress("DEPRECATION")
     override suspend fun find(query: String, city: City): Place? {
-        val text = "$query, ${city.name}"
-        val results = lookup { geocoder ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                geocoder.await { listener -> getFromLocationName(text, 5, listener) }
-            } else {
-                geocoder.getFromLocationName(text, 5).orEmpty()
-            }
-        }
-        // Reject same-named streets in other towns.
-        val address = results.firstOrNull {
-            it.hasLatitude() && it.hasLongitude() &&
-                Geo.distanceMeters(city.center, GeoPoint(it.latitude, it.longitude)) < CITY_RADIUS_METERS
-        } ?: return null
+        // First "name, city"; some landmarks only resolve from the bare name inside a bounding box.
+        val address = inCity(byName("$query, ${city.name}"), city)
+            ?: inCity(byNameNear(query, city.center), city)
+            ?: return null
+        val point = GeoPoint(address.latitude, address.longitude)
+        val line = address.getAddressLine(0)
         return Place(
-            label = address.getAddressLine(0) ?: query,
-            location = GeoPoint(address.latitude, address.longitude),
-            streetName = address.thoroughfare,
+            label = when {
+                line == null -> query
+                line.contains(query, ignoreCase = true) -> line
+                else -> "$query, $line"
+            },
+            location = point,
+            // Parks, airports and museums often have no street, so ask what is at those coordinates.
+            streetName = address.thoroughfare ?: at(point).firstNotNullOfOrNull { it.thoroughfare },
         )
+    }
+
+    /** Rejects same-named places in other towns. */
+    private fun inCity(results: List<Address>, city: City): Address? = results.firstOrNull {
+        it.hasLatitude() && it.hasLongitude() &&
+            Geo.distanceMeters(city.center, GeoPoint(it.latitude, it.longitude)) < CITY_RADIUS_METERS
+    }
+
+    @Suppress("DEPRECATION")
+    private suspend fun byName(text: String): List<Address> = lookup { geocoder ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            geocoder.await { listener -> getFromLocationName(text, 5, listener) }
+        } else {
+            geocoder.getFromLocationName(text, 5).orEmpty()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private suspend fun byNameNear(text: String, center: GeoPoint): List<Address> = lookup { geocoder ->
+        val south = center.lat - SEARCH_BOX_DEGREES
+        val west = center.lng - SEARCH_BOX_DEGREES
+        val north = center.lat + SEARCH_BOX_DEGREES
+        val east = center.lng + SEARCH_BOX_DEGREES
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            geocoder.await { listener -> getFromLocationName(text, 5, south, west, north, east, listener) }
+        } else {
+            geocoder.getFromLocationName(text, 5, south, west, north, east).orEmpty()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private suspend fun at(point: GeoPoint): List<Address> = lookup { geocoder ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            geocoder.await { listener -> getFromLocation(point.lat, point.lng, 3, listener) }
+        } else {
+            geocoder.getFromLocation(point.lat, point.lng, 3).orEmpty()
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -159,6 +193,7 @@ class AndroidGeocodingRepository @Inject constructor(
 
     private companion object {
         const val CITY_RADIUS_METERS = 60_000.0
+        const val SEARCH_BOX_DEGREES = 0.35
         const val TIMEOUT_MILLIS = 8_000L
     }
 }

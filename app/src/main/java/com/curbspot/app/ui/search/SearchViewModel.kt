@@ -118,7 +118,7 @@ class SearchViewModel @Inject constructor(
             val reports: List<StreetReport>
             val label: String
             if (place != null) {
-                reports = streets.search(city.id, place.location, place.streetName ?: query)
+                reports = streets.search(city.id, place.location, place.streetName ?: "Nearby street")
                 label = place.label
             } else {
                 val match = streets.findStreet(city.id, query)
@@ -175,7 +175,7 @@ class SearchViewModel @Inject constructor(
 
     private suspend fun recommend(report: StreetReport, city: City): StreetSide? =
         CurbSchedule.recommendedSide(
-            sides = report.segment.sides.map { it.side },
+            sides = report.estimate.usableSides,
             rules = report.segment.alternateSide,
             at = clock.instant(),
             zone = ZoneId.of(city.timeZoneId),

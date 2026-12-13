@@ -124,6 +124,7 @@ private fun StartForm(form: ParkForm, viewModel: ParkHereViewModel, onFindSpot: 
                     )
                 }
             }
+            form.side?.let { Text(it.drivingHint) }
             val windows = CurbSchedule.windowsFor(form.rules, form.side)
             if (windows.isEmpty()) {
                 Text("No cleaning rule on file for this side.")

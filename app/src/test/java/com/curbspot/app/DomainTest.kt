@@ -16,15 +16,20 @@ import com.curbspot.app.domain.logic.Money
 import com.curbspot.app.domain.logic.NearbyAlertPolicy
 import com.curbspot.app.domain.logic.ReminderPlanner
 import com.curbspot.app.domain.logic.Vin
+import com.curbspot.app.domain.model.AlternateSideRule
+import com.curbspot.app.domain.model.ConstructionNotice
 import com.curbspot.app.domain.model.Favorite
 import com.curbspot.app.domain.model.GeoPoint
 import com.curbspot.app.domain.model.ParkingSession
+import com.curbspot.app.domain.model.SideCapacity
+import com.curbspot.app.domain.model.StreetSegment
 import com.curbspot.app.domain.model.StreetSide
 import com.curbspot.app.domain.model.WeeklyWindow
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -58,6 +63,47 @@ class DomainTest {
         accuracyMeters = 5f, side = StreetSide.NORTH, parkingZoneId = null, timeZoneId = zone.id,
         startedAt = start, expectedEndAt = end, endedAt = ended, costCents = cost, cleaningWindows = windows,
     )
+
+    @Test fun `recommendation never picks a side that is closed for construction`() {
+        val segment = StreetSegment(
+            id = "s", cityId = "nyc", streetName = "Melrose Avenue", blockLabel = "block",
+            location = GeoPoint(40.8, -73.9),
+            sides = listOf(SideCapacity(StreetSide.EAST, 23), SideCapacity(StreetSide.WEST, 18)),
+            // West is cleaned later than East, so on cleaning rules alone West would win.
+            alternateSide = listOf(
+                AlternateSideRule(StreetSide.EAST, monday),
+                AlternateSideRule(StreetSide.WEST, monday.copy(days = setOf(DayOfWeek.FRIDAY))),
+            ),
+            restrictions = emptyList(),
+            construction = listOf(
+                ConstructionNotice(
+                    "Works", setOf(StreetSide.WEST),
+                    LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 31),
+                ),
+            ),
+            signs = emptyList(), schoolParking = emptyList(), speedLimitMph = 25, speedBumps = 0,
+            publicParking = null,
+        )
+        val now = at(3, 3, 12)
+        val estimate = AvailabilityEstimator.estimate(segment, emptyMap(), now, zone)
+        assertEquals(listOf(StreetSide.EAST), estimate.usableSides)
+        val side = CurbSchedule.recommendedSide(estimate.usableSides, segment.alternateSide, now, zone)
+        assertEquals(StreetSide.EAST, side)
+    }
+
+    @Test fun `each side is on the right in one direction and the left in the other`() {
+        assertEquals("On your right heading north, on your left heading south", StreetSide.EAST.drivingHint)
+        assertEquals("On your right heading west, on your left heading east", StreetSide.NORTH.drivingHint)
+    }
+
+    @Test fun `NYC avenues get east and west sides and numbered streets north and south`() = runBlocking {
+        val geometry = MockGeometrySource()
+        suspend fun sides(name: String) = geometry
+            .blocksAround("nyc", GeoPoint(40.8183, -73.9140), name)
+            .first().sides.map { it.side }
+        assertEquals(listOf(StreetSide.EAST, StreetSide.WEST), sides("Melrose Avenue"))
+        assertEquals(listOf(StreetSide.NORTH, StreetSide.SOUTH), sides("East 149th Street"))
+    }
 
     @Test fun `next cleaning is the coming Monday`() {
         val next = CurbSchedule.nextStartingAfter(listOf(monday), at(3, 3, 12), zone)
