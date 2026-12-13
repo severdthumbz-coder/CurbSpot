@@ -37,6 +37,7 @@ import com.curbspot.app.ui.components.DemoDataNotice
 import com.curbspot.app.ui.components.Loading
 import com.curbspot.app.ui.components.ScreenBar
 import com.curbspot.app.ui.components.Section
+import com.curbspot.app.ui.components.UnverifiedSidesNote
 import com.curbspot.app.ui.components.chanceLabel
 import com.curbspot.app.ui.components.formatDateTime
 import com.curbspot.app.ui.components.formatMinutes
@@ -170,6 +171,7 @@ fun SpotDetailsScreen(
                             Text("${side.side.label}: ${side.estimatedSpots} of ${side.spaces}$note")
                             Text(side.side.drivingHint, style = MaterialTheme.typography.bodySmall)
                         }
+                        if (!segment.sidesVerified) UnverifiedSidesNote()
                         Text("Estimated ${formatDateTime(report.estimate.asOf, state.zone)}")
                     }
                     Section("Alternate-side parking") {

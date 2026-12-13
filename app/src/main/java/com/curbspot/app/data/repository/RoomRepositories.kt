@@ -75,6 +75,8 @@ private fun SessionEntity.toModel() = ParkingSession(
     cleaningWindows = CurbSchedule.decode(cleaningWindows),
     expiryNotified = expiryNotified,
     cleaningNotifiedFor = cleaningNotifiedFor?.let(Instant::ofEpochMilli),
+    note = note,
+    photoPath = photoPath,
 )
 
 private fun ParkingSession.toEntity() = SessionEntity(
@@ -95,6 +97,8 @@ private fun ParkingSession.toEntity() = SessionEntity(
     cleaningWindows = CurbSchedule.encode(cleaningWindows),
     expiryNotified = expiryNotified,
     cleaningNotifiedFor = cleaningNotifiedFor?.toEpochMilli(),
+    note = note,
+    photoPath = photoPath,
 )
 
 private fun FavoriteEntity.toModel() = Favorite(

@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.curbspot.app.domain.logic.CurbSchedule
 import com.curbspot.app.domain.logic.Geo
+import com.curbspot.app.domain.logic.LocationSampling
+import com.curbspot.app.domain.logic.bestFix
 import com.curbspot.app.domain.model.City
 import com.curbspot.app.domain.model.GeoPoint
 import com.curbspot.app.domain.model.StreetReport
@@ -118,7 +120,9 @@ class SearchViewModel @Inject constructor(
             val reports: List<StreetReport>
             val label: String
             if (place != null) {
-                reports = streets.search(city.id, place.location, place.streetName ?: "Nearby street")
+                reports = streets.search(
+                    city.id, place.location, place.streetName ?: "Nearby street", place.streetBearing,
+                )
                 label = place.label
             } else {
                 val match = streets.findStreet(city.id, query)
@@ -140,6 +144,15 @@ class SearchViewModel @Inject constructor(
                     cameraTarget = first.segment.location,
                 )
             }
+            sampleUserLocation()
+        }
+    }
+
+    /** Sharpens the "you are here" pin, and warms up GPS before the driver arrives. */
+    private suspend fun sampleUserLocation() {
+        if (!location.hasPermission()) return
+        location.bestFix(LocationSampling.SEARCH_WINDOW_MILLIS) { fix ->
+            _state.update { it.copy(userLocation = fix.point) }
         }
     }
 

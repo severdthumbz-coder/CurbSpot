@@ -39,11 +39,14 @@ class AppNotifier @Inject constructor(
                 channel(EXPIRY, "Parking time running out", NotificationManagerCompat.IMPORTANCE_HIGH),
                 channel(CLEANING, "Street cleaning reminders", NotificationManagerCompat.IMPORTANCE_HIGH),
                 channel(NEARBY, "Favorite spots nearby", NotificationManagerCompat.IMPORTANCE_DEFAULT),
+                channel(PROMPT, "Save your spot after driving", NotificationManagerCompat.IMPORTANCE_HIGH),
             ),
         )
     }
 
     override fun showOngoing(session: ParkingSession) {
+        // The spot is saved, so the question has been answered.
+        manager.cancel(TAG_PROMPT, PROMPT_ID)
         post(
             TAG_TIMER, session.id,
             builder(TIMER, "Parked: ${session.address}", "Expected until ${time(session, session.expectedEndAt)}")
@@ -73,6 +76,14 @@ class AppNotifier @Inject constructor(
         post(
             TAG_CLEANING, session.id,
             builder(CLEANING, "Move your car for street cleaning", "${session.address}: cleaning starts $start"),
+        )
+    }
+
+    /** Shown when the phone drops the car's Bluetooth connection. */
+    fun parkedPrompt() {
+        post(
+            TAG_PROMPT, PROMPT_ID.toLong(),
+            builder(PROMPT, "Parked? Save your spot", "Tap while you're still by the car."),
         )
     }
 
@@ -137,6 +148,9 @@ class AppNotifier @Inject constructor(
         private const val EXPIRY = "parking_expiry"
         private const val CLEANING = "street_cleaning"
         private const val NEARBY = "favorites_nearby"
+        private const val PROMPT = "parking_prompt"
+        private const val TAG_PROMPT = "prompt"
+        private const val PROMPT_ID = 1
         private const val TAG_TIMER = "timer"
         private const val TAG_EXPIRY = "expiry"
         private const val TAG_CLEANING = "cleaning"

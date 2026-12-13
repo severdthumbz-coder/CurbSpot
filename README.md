@@ -43,7 +43,8 @@ Versions in `gradle/libs.versions.toml` are a deliberately conservative set, not
 - `build-android.bat` (wrapper over `build-android.ps1`) builds locally: no argument for a debug
   APK, or any of `release`, `install`, `launch`, `clean`, `test`, `device=<serial>`, `jdk=<path>`.
   `release` needs `CURBSPOT_KEYSTORE`, `CURBSPOT_KEYSTORE_PASSWORD`, `CURBSPOT_KEY_ALIAS` and
-  `CURBSPOT_KEY_PASSWORD`.
+  `CURBSPOT_KEY_PASSWORD`. Each build copies the APK to `dist\CurbSpot.v<version>.<build>.apk`
+  (release builds to `dist\release\`).
 - `push.bat "what changed"` raises the build number, commits, pushes and runs `check-ci.bat`.
 - `version.properties` holds the version name (edit by hand) and the build number. Both show
   under Settings in the app.
@@ -110,6 +111,12 @@ observed data.
 
 - **Estimate:** open spaces = capacity x (1 - occupancy), zeroed for a side under construction,
   no-standing or cleaning. Chance = 1 - e^(-expected), capped at 97%. It is an uncalibrated heuristic.
+- **Street sides:** the direction a street runs comes from looking up a second house number on it,
+  falling back to the Manhattan grid. When neither works, the app says the side names are unconfirmed.
+- **Car position:** Park Here listens to GPS for up to 8 seconds, keeps the most accurate reading and
+  lets you move the pin. History keeps each spot with a note and an optional photo.
+- **Car Bluetooth:** choose your car in Settings to be asked to save the spot when the phone
+  disconnects from it.
 - **Marker colour:** red at 0 spaces through yellow to green at 6 or more.
 - **Reminders:** exact alarms when allowed, otherwise inexact and possibly late. Alarms are restored
   after reboot, app update and clock changes. A force-stopped app gets nothing until reopened.
@@ -126,7 +133,7 @@ observed data.
 - At most 100 favorites get geofences.
 - Android 14+ lets users swipe away the ongoing timer notification.
 - UI strings are hardcoded in English. There are no instrumented or UI tests.
-- Room has no migrations yet (schema version 1).
+- The database is at version 2, with a migration from 1. Neither has an instrumented test.
 
 ## Before publishing on Google Play
 

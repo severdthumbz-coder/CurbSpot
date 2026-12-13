@@ -28,6 +28,7 @@ data class BlockGeometry(
     val blockLabel: String,
     val location: GeoPoint,
     val sides: List<SideCapacity>,
+    val sidesVerified: Boolean = true,
 )
 
 data class CurbRules(
@@ -43,7 +44,12 @@ data class RoadAttributes(val speedLimitMph: Int, val speedBumps: Int)
 /** LIVE FEED: street centerlines and curb capacity. */
 interface StreetGeometrySource {
     val cities: List<City>
-    suspend fun blocksAround(cityId: String, point: GeoPoint, streetName: String?): List<BlockGeometry>
+    suspend fun blocksAround(
+        cityId: String,
+        point: GeoPoint,
+        streetName: String?,
+        streetBearing: Double? = null,
+    ): List<BlockGeometry>
     suspend fun block(id: String): BlockGeometry?
     /** A known street whose name contains [query]; used when address geocoding fails. */
     suspend fun findByName(cityId: String, query: String): BlockGeometry?

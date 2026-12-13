@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Address
 import android.location.Geocoder
+import android.location.Location
 import android.os.Build
+import android.os.Looper
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.datastore.preferences.core.MutablePreferences
@@ -17,6 +19,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.curbspot.app.domain.logic.Geo
+import com.curbspot.app.domain.logic.StreetDirections
 import com.curbspot.app.domain.model.AppSettings
 import com.curbspot.app.domain.model.City
 import com.curbspot.app.domain.model.GeoPoint
@@ -26,6 +29,9 @@ import com.curbspot.app.domain.model.ThemeMode
 import com.curbspot.app.domain.repository.GeocodingRepository
 import com.curbspot.app.domain.repository.LocationRepository
 import com.curbspot.app.domain.repository.SettingsRepository
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -35,7 +41,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -57,6 +65,8 @@ class DataStoreSettingsRepository @Inject constructor(
         val cleaningLead = intPreferencesKey("cleaning_lead")
         val expiryLead = intPreferencesKey("expiry_lead")
         val nearby = booleanPreferencesKey("nearby_alerts")
+        val carAddress = stringPreferencesKey("car_bt_address")
+        val carName = stringPreferencesKey("car_bt_name")
     }
 
     override val settings: Flow<AppSettings> = context.settingsStore.data
@@ -71,6 +81,8 @@ class DataStoreSettingsRepository @Inject constructor(
             cleaningLeadMinutes = p[Keys.cleaningLead] ?: defaults.cleaningLeadMinutes,
             expiryLeadMinutes = p[Keys.expiryLead] ?: defaults.expiryLeadMinutes,
             nearbyAlertsEnabled = p[Keys.nearby] ?: defaults.nearbyAlertsEnabled,
+            carDeviceAddress = p[Keys.carAddress],
+            carDeviceName = p[Keys.carName],
         )
     }
 
@@ -90,6 +102,16 @@ class DataStoreSettingsRepository @Inject constructor(
     }
 
     override suspend fun setNearbyAlerts(enabled: Boolean) = write { it[Keys.nearby] = enabled }
+
+    override suspend fun setCarDevice(address: String?, name: String?) = write {
+        if (address == null) {
+            it.remove(Keys.carAddress)
+            it.remove(Keys.carName)
+        } else {
+            it[Keys.carAddress] = address
+            it[Keys.carName] = name ?: address
+        }
+    }
 }
 
 /** Real geocoding through the platform Geocoder. Needs a network and a device geocoder service. */
@@ -104,6 +126,10 @@ class AndroidGeocodingRepository @Inject constructor(
             ?: return null
         val point = GeoPoint(address.latitude, address.longitude)
         val line = address.getAddressLine(0)
+        // Parks, airports and museums often have no street, so ask what is at those coordinates.
+        val street = address.takeIf { it.thoroughfare != null && it.subThoroughfare != null }
+            ?: at(point).firstOrNull { it.thoroughfare != null }
+        val streetName = address.thoroughfare ?: street?.thoroughfare
         return Place(
             label = when {
                 line == null -> query
@@ -111,10 +137,43 @@ class AndroidGeocodingRepository @Inject constructor(
                 else -> "$query, $line"
             },
             location = point,
-            // Parks, airports and museums often have no street, so ask what is at those coordinates.
-            streetName = address.thoroughfare ?: at(point).firstNotNullOfOrNull { it.thoroughfare },
+            streetName = streetName,
+            streetBearing = street?.takeIf { it.thoroughfare == streetName }?.let { bearingOf(it) }
+                ?: streetName?.takeIf { city.id == "nyc" && isManhattan(address) }
+                    ?.let(StreetDirections::manhattanBearing),
         )
     }
+
+    /**
+     * Which way the street runs, found by looking up another house number on it. Returns null
+     * if the device's geocoder cannot place a second house.
+     */
+    private suspend fun bearingOf(house: Address): Double? {
+        val name = house.thoroughfare ?: return null
+        val number = house.subThoroughfare?.toIntOrNull() ?: return null
+        if (!house.hasLatitude() || !house.hasLongitude()) return null
+        val start = GeoPoint(house.latitude, house.longitude)
+        val area = listOfNotNull(house.subLocality ?: house.locality, house.adminArea, house.postalCode)
+            .joinToString(", ")
+        return withTimeoutOrNull(BEARING_TIMEOUT_MILLIS) {
+            // Even steps stay on the same side of the street.
+            for (step in listOf(40, -40, 100, -100)) {
+                if (number + step <= 0) continue
+                val other = byName("${number + step} $name, $area").firstOrNull {
+                    it.thoroughfare == name && it.subThoroughfare != null &&
+                        it.hasLatitude() && it.hasLongitude()
+                } ?: continue
+                val end = GeoPoint(other.latitude, other.longitude)
+                if (Geo.distanceMeters(start, end) in 25.0..600.0) {
+                    return@withTimeoutOrNull StreetDirections.bearing(start, end)
+                }
+            }
+            null
+        }
+    }
+
+    private fun isManhattan(address: Address): Boolean =
+        address.subLocality == "Manhattan" || address.getAddressLine(0)?.contains(", New York, NY") == true
 
     /** Rejects same-named places in other towns. */
     private fun inCity(results: List<Address>, city: City): Address? = results.firstOrNull {
@@ -194,6 +253,7 @@ class AndroidGeocodingRepository @Inject constructor(
     private companion object {
         const val CITY_RADIUS_METERS = 60_000.0
         const val SEARCH_BOX_DEGREES = 0.35
+        const val BEARING_TIMEOUT_MILLIS = 6_000L
         const val TIMEOUT_MILLIS = 8_000L
     }
 }
@@ -217,9 +277,7 @@ class FusedLocationRepository @Inject constructor(
             val location = withTimeoutOrNull(TIMEOUT_MILLIS) {
                 client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cancel.token).await()
             }
-            location?.let {
-                LocationFix(GeoPoint(it.latitude, it.longitude), if (it.hasAccuracy()) it.accuracy else null)
-            }
+            location?.toFix()
         } catch (e: SecurityException) {
             null
         } finally {
@@ -227,7 +285,36 @@ class FusedLocationRepository @Inject constructor(
         }
     }
 
+    @SuppressLint("MissingPermission")
+    override fun updates(): Flow<LocationFix> = callbackFlow {
+        if (!hasPermission()) {
+            close()
+            return@callbackFlow
+        }
+        val client = LocationServices.getFusedLocationProviderClient(context)
+        val callback = object : LocationCallback() {
+            override fun onLocationResult(result: LocationResult) {
+                result.locations.forEach { trySend(it.toFix()) }
+            }
+        }
+        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, UPDATE_MILLIS)
+            .setMinUpdateIntervalMillis(UPDATE_MILLIS / 2)
+            // A cached position may be from before the car stopped.
+            .setMaxUpdateAgeMillis(0)
+            .build()
+        try {
+            client.requestLocationUpdates(request, callback, Looper.getMainLooper())
+        } catch (e: SecurityException) {
+            close()
+        }
+        awaitClose { client.removeLocationUpdates(callback) }
+    }
+
+    private fun Location.toFix() =
+        LocationFix(GeoPoint(latitude, longitude), if (hasAccuracy()) accuracy else null)
+
     private companion object {
         const val TIMEOUT_MILLIS = 15_000L
+        const val UPDATE_MILLIS = 1_000L
     }
 }

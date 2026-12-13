@@ -6,7 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.curbspot.app.domain.ParkingSessionManager
 import com.curbspot.app.domain.logic.CurbSchedule
 import com.curbspot.app.domain.logic.Geo
+import com.curbspot.app.domain.logic.LocationSampling
 import com.curbspot.app.domain.logic.Money
+import com.curbspot.app.domain.logic.bestFix
 import com.curbspot.app.domain.model.AlternateSideRule
 import com.curbspot.app.domain.model.GeoPoint
 import com.curbspot.app.domain.model.LocationFix
@@ -24,6 +26,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,18 +47,25 @@ data class ParkForm(
     val sides: List<StreetSide> = emptyList(),
     val side: StreetSide? = null,
     val rules: List<AlternateSideRule> = emptyList(),
+    val sidesVerified: Boolean = true,
     val maxStayMinutes: Int? = null,
     val durationMinutes: Int = 60,
     val cost: String = "",
     val spotLocation: GeoPoint? = null,
     val fix: LocationFix? = null,
-    val useSpotLocation: Boolean = false,
+    /** Where the driver put the pin by hand; it outranks every other source. */
+    val adjusted: GeoPoint? = null,
+    /** The driver's choice between the spot and GPS, or null to decide by distance. */
+    val useSpotChoice: Boolean? = null,
     val locating: Boolean = false,
+    val note: String = "",
     val error: String? = null,
 ) {
     /** What will be saved as the car's position. */
     val carLocation: GeoPoint?
-        get() = if (useSpotLocation) spotLocation else fix?.point ?: spotLocation
+        get() = adjusted ?: if (useSpotLocation) spotLocation else fix?.point ?: spotLocation
+
+    val useSpotLocation: Boolean get() = useSpotChoice ?: farFromSpot
 
     val farFromSpot: Boolean
         get() = spotLocation != null && fix != null &&
@@ -118,7 +128,13 @@ class ParkHereViewModel @Inject constructor(
             Duration.between(it.startedAt, it.expectedEndAt).toMinutes().toInt()
                 .coerceIn(MIN_MINUTES, MAX_MINUTES)
         }
+        val current = _form.value
         _form.value = ParkForm(
+            // A GPS reading may already be under way.
+            fix = current.fix,
+            locating = current.locating,
+            adjusted = current.adjusted,
+            sidesVerified = segment?.sidesVerified ?: true,
             loading = false,
             address = labelArg ?: past?.address ?: segment?.displayName.orEmpty(),
             cityId = city.id,
@@ -135,25 +151,44 @@ class ParkHereViewModel @Inject constructor(
         )
     }
 
+    private var locateJob: Job? = null
+
+    /** Listens for a few seconds and keeps the most accurate reading. */
     fun locate() {
-        viewModelScope.launch {
-            _form.update { it.copy(locating = true) }
-            val fix = location.current()
+        locateJob?.cancel()
+        locateJob = viewModelScope.launch {
             // Never keep an earlier fix: the car may have moved since.
-            _form.update {
-                val next = it.copy(locating = false, fix = fix)
-                next.copy(useSpotLocation = next.farFromSpot)
+            _form.update { it.copy(locating = true, fix = null) }
+            val fix = location.bestFix(LocationSampling.PARKING_WINDOW_MILLIS) { best ->
+                _form.update { it.copy(fix = best) }
             }
-            val point = fix?.point ?: return@launch
-            if (_form.value.address.isBlank() || _form.value.addressIsAuto) {
-                val address = geocoding.describe(point) ?: "Parked at %.5f, %.5f".format(point.lat, point.lng)
-                _form.update {
-                    if (it.address.isBlank() || it.addressIsAuto) {
-                        it.copy(address = address, addressIsAuto = true)
-                    } else {
-                        it
-                    }
-                }
+            _form.update { it.copy(locating = false, fix = fix) }
+            describeCar()
+        }
+    }
+
+    /** Asked for by the driver, so it replaces a pin placed by hand. */
+    fun refreshLocation() {
+        _form.update { it.copy(adjusted = null) }
+        locate()
+    }
+
+    fun adjust(point: GeoPoint) {
+        _form.update { it.copy(adjusted = point, error = null) }
+        viewModelScope.launch { describeCar() }
+    }
+
+    /** Fills in the address from the car's position unless the driver typed one. */
+    private suspend fun describeCar() {
+        val before = _form.value
+        if (before.address.isNotBlank() && !before.addressIsAuto) return
+        val point = before.adjusted ?: before.fix?.point ?: return
+        val address = geocoding.describe(point) ?: "Parked at %.5f, %.5f".format(point.lat, point.lng)
+        _form.update {
+            if (it.address.isBlank() || it.addressIsAuto) {
+                it.copy(address = address, addressIsAuto = true)
+            } else {
+                it
             }
         }
     }
@@ -161,7 +196,8 @@ class ParkHereViewModel @Inject constructor(
     fun setAddress(value: String) = _form.update { it.copy(address = value, addressIsAuto = false) }
     fun setSide(side: StreetSide) = _form.update { it.copy(side = side) }
     fun setCost(value: String) = _form.update { it.copy(cost = value, error = null) }
-    fun setUseSpotLocation(use: Boolean) = _form.update { it.copy(useSpotLocation = use) }
+    fun setUseSpotLocation(use: Boolean) = _form.update { it.copy(useSpotChoice = use, adjusted = null) }
+    fun setNote(value: String) = _form.update { it.copy(note = value) }
     fun setDuration(minutes: Int) =
         _form.update { it.copy(durationMinutes = minutes.coerceIn(MIN_MINUTES, MAX_MINUTES)) }
 
@@ -187,7 +223,8 @@ class ParkHereViewModel @Inject constructor(
                     cityId = form.cityId,
                     address = form.address.trim(),
                     location = point,
-                    accuracyMeters = form.fix?.accuracyMeters.takeUnless { form.useSpotLocation },
+                    accuracyMeters = form.fix?.accuracyMeters
+                        .takeUnless { form.useSpotLocation || form.adjusted != null },
                     side = form.side,
                     parkingZoneId = form.zoneId,
                     timeZoneId = form.timeZoneId,
@@ -195,6 +232,7 @@ class ParkHereViewModel @Inject constructor(
                     expectedEndAt = now.plus(Duration.ofMinutes(form.durationMinutes.toLong())),
                     endedAt = null,
                     costCents = cents,
+                    note = form.note.trim(),
                     cleaningWindows = if (form.side == null) {
                         emptyList()
                     } else {
@@ -213,6 +251,14 @@ class ParkHereViewModel @Inject constructor(
 
     fun extend(minutes: Int) {
         viewModelScope.launch { manager.extend(minutes) }
+    }
+
+    fun saveNote(sessionId: Long, note: String) {
+        viewModelScope.launch { manager.setNote(sessionId, note) }
+    }
+
+    fun savePhoto(sessionId: Long, path: String) {
+        viewModelScope.launch { manager.setPhoto(sessionId, path) }
     }
 
     /** Returns false if the text isn't a valid amount. */

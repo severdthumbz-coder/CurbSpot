@@ -7,6 +7,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +44,9 @@ private const val NIGHT_STYLE = """[
 
 private fun GeoPoint.toLatLng() = LatLng(lat, lng)
 
+/** A saved location drawn on the map. */
+data class MapPin(val id: Long, val point: GeoPoint, val title: String)
+
 /**
  * @param target where the camera points; it moves only when this value changes.
  * @param userLocation drawn as a pushpin.
@@ -57,14 +61,17 @@ fun ParkingMap(
     carLocation: GeoPoint? = null,
     interactive: Boolean = true,
     onReportClick: (StreetReport) -> Unit = {},
+    pins: List<MapPin> = emptyList(),
+    onPinClick: (Long) -> Unit = {},
+    zoom: Float = ZOOM,
 ) {
     val context = LocalContext.current
     val dark = LocalDarkTheme.current
     val camera = rememberCameraPositionState {
-        position = CameraPosition.fromLatLngZoom(target.toLatLng(), ZOOM)
+        position = CameraPosition.fromLatLngZoom(target.toLatLng(), zoom)
     }
     LaunchedEffect(target) {
-        camera.position = CameraPosition.fromLatLngZoom(target.toLatLng(), ZOOM)
+        camera.position = CameraPosition.fromLatLngZoom(target.toLatLng(), zoom)
     }
     val pin = remember { ContextCompat.getDrawable(context, R.drawable.ic_pushpin)!!.toBitmap() }
 
@@ -94,6 +101,19 @@ fun ParkingMap(
                     },
                 )
             }
+            pins.forEach { savedPin ->
+                key(savedPin.id) {
+                    Marker(
+                        state = rememberUpdatedMarkerState(position = savedPin.point.toLatLng()),
+                        title = savedPin.title,
+                        icon = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_AZURE),
+                        onClick = {
+                            onPinClick(savedPin.id)
+                            true
+                        },
+                    )
+                }
+            }
             if (userLocation != null) {
                 Marker(
                     state = rememberUpdatedMarkerState(position = userLocation.toLatLng()),
@@ -120,3 +140,6 @@ fun ParkingMap(
 }
 
 private const val ZOOM = 15f
+
+/** Close enough to tell one end of a block, and one curb, from the other. */
+const val CURB_ZOOM = 19f

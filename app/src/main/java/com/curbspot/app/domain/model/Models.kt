@@ -66,6 +66,8 @@ data class StreetSegment(
     val speedLimitMph: Int,
     val speedBumps: Int,
     val publicParking: PublicParking?,
+    /** False when the street's direction is a guess, so the compass names of its sides may be wrong. */
+    val sidesVerified: Boolean = true,
 ) {
     val displayName: String get() = "$streetName ($blockLabel)"
 }
@@ -92,7 +94,13 @@ data class AvailabilityEstimate(
 
 data class StreetReport(val segment: StreetSegment, val estimate: AvailabilityEstimate)
 
-data class Place(val label: String, val location: GeoPoint, val streetName: String?)
+/** [streetBearing] is the direction the street runs, in degrees from north, or null if unknown. */
+data class Place(
+    val label: String,
+    val location: GeoPoint,
+    val streetName: String?,
+    val streetBearing: Double? = null,
+)
 
 data class LocationFix(val point: GeoPoint, val accuracyMeters: Float?)
 
@@ -115,6 +123,9 @@ data class ParkingSession(
     val expiryNotified: Boolean = false,
     /** Start of the last cleaning window we already warned about. */
     val cleaningNotifiedFor: Instant? = null,
+    val note: String = "",
+    /** A photo in the app's private storage. */
+    val photoPath: String? = null,
 ) {
     val isActive: Boolean get() = endedAt == null
 }
@@ -147,4 +158,7 @@ data class AppSettings(
     val cleaningLeadMinutes: Int = 60,
     val expiryLeadMinutes: Int = 10,
     val nearbyAlertsEnabled: Boolean = true,
+    /** The paired device whose disconnection means "I probably just parked". */
+    val carDeviceAddress: String? = null,
+    val carDeviceName: String? = null,
 )

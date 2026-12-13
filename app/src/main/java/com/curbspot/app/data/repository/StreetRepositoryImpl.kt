@@ -37,8 +37,13 @@ class StreetRepositoryImpl @Inject constructor(
     override fun city(cityId: String): City =
         geometry.cities.firstOrNull { it.id == cityId } ?: geometry.cities.first()
 
-    override suspend fun search(cityId: String, destination: GeoPoint, streetName: String?): List<StreetReport> =
-        geometry.blocksAround(cityId, destination, streetName).map { report(it) }
+    override suspend fun search(
+        cityId: String,
+        destination: GeoPoint,
+        streetName: String?,
+        streetBearing: Double?,
+    ): List<StreetReport> =
+        geometry.blocksAround(cityId, destination, streetName, streetBearing).map { report(it) }
 
     override suspend fun nearby(cityId: String, center: GeoPoint): List<StreetReport> =
         geometry.blocksAround(cityId, center, "Demo street").map { report(it) }
@@ -71,6 +76,7 @@ class StreetRepositoryImpl @Inject constructor(
             speedLimitMph = attributes.speedLimitMph,
             speedBumps = attributes.speedBumps,
             publicParking = rules.publicParking,
+            sidesVerified = block.sidesVerified,
         )
         val estimate = AvailabilityEstimator.estimate(
             segment = segment,

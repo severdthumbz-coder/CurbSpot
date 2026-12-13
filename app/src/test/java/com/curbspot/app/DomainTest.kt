@@ -15,16 +15,20 @@ import com.curbspot.app.domain.logic.HistorySort
 import com.curbspot.app.domain.logic.Money
 import com.curbspot.app.domain.logic.NearbyAlertPolicy
 import com.curbspot.app.domain.logic.ReminderPlanner
+import com.curbspot.app.domain.logic.StreetDirections
 import com.curbspot.app.domain.logic.Vin
+import com.curbspot.app.domain.logic.bestFix
 import com.curbspot.app.domain.model.AlternateSideRule
 import com.curbspot.app.domain.model.ConstructionNotice
 import com.curbspot.app.domain.model.Favorite
 import com.curbspot.app.domain.model.GeoPoint
+import com.curbspot.app.domain.model.LocationFix
 import com.curbspot.app.domain.model.ParkingSession
 import com.curbspot.app.domain.model.SideCapacity
 import com.curbspot.app.domain.model.StreetSegment
 import com.curbspot.app.domain.model.StreetSide
 import com.curbspot.app.domain.model.WeeklyWindow
+import com.curbspot.app.domain.repository.LocationRepository
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.Duration
@@ -34,6 +38,9 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -96,13 +103,69 @@ class DomainTest {
         assertEquals("On your right heading west, on your left heading east", StreetSide.NORTH.drivingHint)
     }
 
-    @Test fun `NYC avenues get east and west sides and numbered streets north and south`() = runBlocking {
+    @Test fun `sides follow the direction the street runs, not its name`() = runBlocking {
         val geometry = MockGeometrySource()
-        suspend fun sides(name: String) = geometry
-            .blocksAround("nyc", GeoPoint(40.8183, -73.9140), name)
-            .first().sides.map { it.side }
-        assertEquals(listOf(StreetSide.EAST, StreetSide.WEST), sides("Melrose Avenue"))
-        assertEquals(listOf(StreetSide.NORTH, StreetSide.SOUTH), sides("East 149th Street"))
+        suspend fun first(bearing: Double?) = geometry
+            .blocksAround("nyc", GeoPoint(40.6665, -73.8860), "New Lots Avenue", bearing)
+            .first()
+        // New Lots Avenue is an avenue that runs roughly east-west.
+        assertEquals(listOf(StreetSide.NORTH, StreetSide.SOUTH), first(65.0).sides.map { it.side })
+        assertEquals(listOf(StreetSide.NORTH, StreetSide.SOUTH), first(245.0).sides.map { it.side })
+        assertEquals(listOf(StreetSide.EAST, StreetSide.WEST), first(29.0).sides.map { it.side })
+        assertTrue(first(65.0).sidesVerified)
+        assertTrue(!first(null).sidesVerified)
+    }
+
+    @Test fun `neighbouring blocks lie along the street`() = runBlocking {
+        val origin = GeoPoint(40.6950, -73.9420)
+        val blocks = MockGeometrySource().blocksAround("nyc", origin, "Pulaski Street", 250.0)
+        assertEquals(
+            listOf("about 120 m east", "about 120 m west", "about 240 m east", "about 240 m west"),
+            blocks.drop(1).take(4).map { it.blockLabel },
+        )
+        for (block in blocks.drop(1).take(4)) {
+            val line = StreetDirections.bearing(origin, block.location) % 180
+            assertEquals(70.0, line, 1.0)
+        }
+        assertTrue(blocks[1].location.lng > origin.lng)
+    }
+
+    @Test fun `blocks saved before directions were recorded still open`() = runBlocking {
+        val block = MockGeometrySource().block("gen|nyc|40.69500|-73.94200|Pulaski Street|destination block")
+        assertEquals("gen|nyc|40.69500|-73.94200|Pulaski Street|destination block", block?.id)
+        assertTrue(!block!!.sidesVerified)
+    }
+
+    @Test fun `bearings and the Manhattan grid`() {
+        val start = GeoPoint(40.7, -74.0)
+        assertEquals(0.0, StreetDirections.bearing(start, GeoPoint(40.701, -74.0)), 0.1)
+        assertEquals(90.0, StreetDirections.bearing(start, GeoPoint(40.7, -73.999)), 0.1)
+        assertEquals(false, StreetDirections.runsEastWest(StreetDirections.manhattanBearing("Amsterdam Avenue")!!))
+        assertEquals(true, StreetDirections.runsEastWest(StreetDirections.manhattanBearing("West 72nd Street")!!))
+        assertNull(StreetDirections.manhattanBearing("Court Street"))
+    }
+
+    @Test fun `sampling keeps the most accurate fix and stops after the window`() = runBlocking {
+        fun fix(accuracy: Float?) = LocationFix(GeoPoint(40.0, -74.0), accuracy)
+        val repository = object : LocationRepository {
+            override fun hasPermission() = true
+            override suspend fun current(): LocationFix? = fix(99f)
+            override fun updates() = flow {
+                emit(fix(30f))
+                emit(fix(6f))
+                emit(fix(18f))
+                emit(fix(null))
+                awaitCancellation()
+            }
+        }
+        val seen = mutableListOf<Float?>()
+        val best = repository.bestFix(200) { seen.add(it.accuracyMeters) }
+        assertEquals(6f, best?.accuracyMeters)
+        assertEquals(listOf<Float?>(30f, 6f, 6f, 6f), seen)
+        val silent = object : LocationRepository by repository {
+            override fun updates() = emptyFlow<LocationFix>()
+        }
+        assertEquals(99f, silent.bestFix(50)?.accuracyMeters)
     }
 
     @Test fun `next cleaning is the coming Monday`() {

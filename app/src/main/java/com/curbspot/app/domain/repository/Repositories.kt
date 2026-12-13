@@ -20,7 +20,12 @@ interface StreetRepository {
     fun city(cityId: String): City
 
     /** The block at a destination plus the blocks around it. The destination's block is first. */
-    suspend fun search(cityId: String, destination: GeoPoint, streetName: String?): List<StreetReport>
+    suspend fun search(
+        cityId: String,
+        destination: GeoPoint,
+        streetName: String?,
+        streetBearing: Double? = null,
+    ): List<StreetReport>
     suspend fun nearby(cityId: String, center: GeoPoint): List<StreetReport>
     suspend fun report(segmentId: String): StreetReport?
 
@@ -63,6 +68,7 @@ interface SettingsRepository {
     suspend fun setCity(cityId: String)
     suspend fun setLeadTimes(cleaningMinutes: Int, expiryMinutes: Int)
     suspend fun setNearbyAlerts(enabled: Boolean)
+    suspend fun setCarDevice(address: String?, name: String?)
 }
 
 interface GeocodingRepository {
@@ -73,6 +79,9 @@ interface GeocodingRepository {
 interface LocationRepository {
     fun hasPermission(): Boolean
     suspend fun current(): LocationFix?
+
+    /** New fixes for as long as the flow is collected. */
+    fun updates(): Flow<LocationFix>
 }
 
 interface ReminderScheduler {

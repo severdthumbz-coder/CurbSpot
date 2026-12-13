@@ -44,10 +44,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.curbspot.app.domain.logic.CurbSchedule
 import com.curbspot.app.domain.logic.Money
 import com.curbspot.app.domain.model.ParkingSession
+import com.curbspot.app.ui.components.CURB_ZOOM
 import com.curbspot.app.ui.components.Loading
+import com.curbspot.app.ui.components.NoteAndPhoto
 import com.curbspot.app.ui.components.ParkingMap
+import com.curbspot.app.ui.components.PinPickerDialog
 import com.curbspot.app.ui.components.ScreenBar
 import com.curbspot.app.ui.components.Section
+import com.curbspot.app.ui.components.UnverifiedSidesNote
 import com.curbspot.app.ui.components.WarningCard
 import com.curbspot.app.ui.components.formatDateTime
 import com.curbspot.app.ui.components.formatMinutes
@@ -125,6 +129,7 @@ private fun StartForm(form: ParkForm, viewModel: ParkHereViewModel, onFindSpot: 
                 }
             }
             form.side?.let { Text(it.drivingHint) }
+            if (!form.sidesVerified) UnverifiedSidesNote()
             val windows = CurbSchedule.windowsFor(form.rules, form.side)
             if (windows.isEmpty()) {
                 Text("No cleaning rule on file for this side.")
@@ -175,35 +180,70 @@ private fun StartForm(form: ParkForm, viewModel: ParkHereViewModel, onFindSpot: 
         modifier = Modifier.fillMaxWidth(),
     )
 
+    OutlinedTextField(
+        value = form.note,
+        onValueChange = viewModel::setNote,
+        label = { Text("Note (level, sign, cross street)") },
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    var adjusting by rememberSaveable { mutableStateOf(false) }
     Section("Car location") {
         val fix = form.fix
+        val accuracy = fix?.accuracyMeters?.toInt()?.let { "$it m" } ?: "an unknown distance"
         Text(
             when {
+                form.adjusted != null -> "Using the pin you placed"
+                form.locating && fix != null -> "Improving the GPS fix, within $accuracy so far..."
                 form.locating -> "Getting a GPS fix..."
                 form.useSpotLocation -> "Using the selected spot's position (approximate)"
-                fix != null -> "GPS fix, accurate to about ${fix.accuracyMeters?.toInt() ?: "?"} m"
+                fix != null -> "GPS fix, accurate to about $accuracy"
                 form.spotLocation != null -> "No GPS fix. The spot's approximate position will be saved."
                 else -> "No location yet"
             },
         )
-        if (form.farFromSpot) {
+        val car = form.carLocation
+        if (car != null) {
+            ParkingMap(
+                target = car,
+                carLocation = car,
+                interactive = false,
+                zoom = CURB_ZOOM,
+                modifier = Modifier.fillMaxWidth().height(200.dp),
+            )
+            OutlinedButton(onClick = { adjusting = true }) { Text("Adjust pin") }
+        }
+        if (form.farFromSpot && form.adjusted == null) {
             Text("You are not near the selected spot.")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(checked = !form.useSpotLocation, onCheckedChange = { viewModel.setUseSpotLocation(!it) })
                 Text("  Save my GPS position instead")
             }
         }
-        if ((fix?.accuracyMeters ?: 0f) > 50f && !form.useSpotLocation) {
-            Text("Low accuracy. Step outside or refresh before saving.")
+        if (!form.locating && form.adjusted == null && !form.useSpotLocation &&
+            (fix?.accuracyMeters ?: 0f) > 20f
+        ) {
+            Text("The GPS fix is rough here. Check the pin before saving.")
         }
         OutlinedButton(onClick = {
-            if (permissions.preciseLocation) viewModel.locate() else requestLocation()
+            if (permissions.preciseLocation) viewModel.refreshLocation() else requestLocation()
         }) { Text(if (permissions.preciseLocation) "Refresh location" else "Allow precise location") }
+    }
+    val car = form.carLocation
+    if (adjusting && car != null) {
+        PinPickerDialog(
+            start = car,
+            onPick = {
+                viewModel.adjust(it)
+                adjusting = false
+            },
+            onDismiss = { adjusting = false },
+        )
     }
 
     ExactAlarmCard(permissions)
     form.error?.let { WarningCard(it) }
-    Button(onClick = startAfterPermission, enabled = !form.locating, modifier = Modifier.fillMaxWidth()) {
+    Button(onClick = startAfterPermission, enabled = !form.locating || form.adjusted != null, modifier = Modifier.fillMaxWidth()) {
         Text("Start parking")
     }
 }
@@ -281,11 +321,20 @@ private fun ActiveSession(session: ParkingSession, viewModel: ParkHereViewModel)
         costStatus?.let { Text(it) }
     }
 
+    Section("Note and photo") {
+        NoteAndPhoto(
+            session,
+            onSaveNote = { viewModel.saveNote(session.id, it) },
+            onPhoto = { viewModel.savePhoto(session.id, it) },
+        )
+    }
+
     Section("Find my car") {
         ParkingMap(
             target = session.location,
             carLocation = session.location,
             interactive = false,
+            zoom = CURB_ZOOM,
             modifier = Modifier.fillMaxWidth().height(200.dp),
         )
         Button(onClick = { openInMaps(context, session.location, "My car") }) { Text("Navigate to my car") }

@@ -1,5 +1,6 @@
 package com.curbspot.app.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -11,6 +12,8 @@ import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** The active session is the single row whose endedAt is null. */
@@ -33,6 +36,8 @@ data class SessionEntity(
     val cleaningWindows: String,
     val expiryNotified: Boolean,
     val cleaningNotifiedFor: Long?,
+    @ColumnInfo(defaultValue = "''") val note: String,
+    val photoPath: String?,
 )
 
 @Entity(tableName = "favorites")
@@ -121,10 +126,18 @@ interface VehicleDao {
     suspend fun clear()
 }
 
-/** Add a Migration (and turn on schema export) before changing entities after release. */
+/** Keeps sessions saved by version 1. */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE sessions ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE sessions ADD COLUMN photoPath TEXT")
+    }
+}
+
+/** Add a Migration like the one above before changing entities. */
 @Database(
     entities = [SessionEntity::class, FavoriteEntity::class, VehicleEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {

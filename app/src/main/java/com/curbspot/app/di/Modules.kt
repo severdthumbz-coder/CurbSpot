@@ -7,6 +7,7 @@ import com.curbspot.app.background.AppNotifier
 import com.curbspot.app.background.PlayGeofenceController
 import com.curbspot.app.data.local.AppDatabase
 import com.curbspot.app.data.local.FavoriteDao
+import com.curbspot.app.data.local.MIGRATION_1_2
 import com.curbspot.app.data.local.SessionDao
 import com.curbspot.app.data.local.VehicleDao
 import com.curbspot.app.data.repository.AndroidGeocodingRepository
@@ -80,7 +81,9 @@ object PlatformModule {
     @Provides
     @Singleton
     fun database(@ApplicationContext context: Context): AppDatabase =
-        Room.databaseBuilder(context, AppDatabase::class.java, "curbspot.db").build()
+        Room.databaseBuilder(context, AppDatabase::class.java, "curbspot.db")
+            .addMigrations(MIGRATION_1_2)
+            .build()
 
     @Provides fun sessionDao(db: AppDatabase): SessionDao = db.sessionDao()
     @Provides fun favoriteDao(db: AppDatabase): FavoriteDao = db.favoriteDao()

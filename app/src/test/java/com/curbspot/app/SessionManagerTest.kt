@@ -12,6 +12,7 @@ import com.curbspot.app.domain.repository.SessionNotifier
 import com.curbspot.app.domain.repository.SessionRepository
 import com.curbspot.app.domain.repository.SettingsRepository
 import com.curbspot.app.domain.repository.StreetRepository
+import java.io.File
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -23,6 +24,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SessionManagerTest {
@@ -71,12 +73,14 @@ class SessionManagerTest {
         override suspend fun setCity(cityId: String) = Unit
         override suspend fun setLeadTimes(cleaningMinutes: Int, expiryMinutes: Int) = Unit
         override suspend fun setNearbyAlerts(enabled: Boolean) = Unit
+        override suspend fun setCarDevice(address: String?, name: String?) = Unit
     }
 
     private object Streets : StreetRepository {
         override fun cities(): List<City> = emptyList()
         override fun city(cityId: String): City = error("unused")
-        override suspend fun search(cityId: String, destination: GeoPoint, streetName: String?) = emptyList<StreetReport>()
+        override suspend fun search(cityId: String, destination: GeoPoint, streetName: String?, streetBearing: Double?) =
+            emptyList<StreetReport>()
         override suspend fun nearby(cityId: String, center: GeoPoint) = emptyList<StreetReport>()
         override suspend fun report(segmentId: String): StreetReport? = null
         override suspend fun findStreet(cityId: String, query: String): StreetReport? = null
@@ -110,6 +114,23 @@ class SessionManagerTest {
         assertEquals(1, notifier.expiryAlerts)
         manager.extend(30)
         assertEquals(now.plusSeconds(3600 + 1800 - 600), scheduler.expiry)
+    }
+
+    @Test fun `note and photo are kept and the files removed with the session`() = runBlocking {
+        val id = manager.start(draft)!!
+        val first = File.createTempFile("spot", ".jpg")
+        val second = File.createTempFile("spot", ".jpg")
+        manager.setNote(id, "  Level 2  ")
+        manager.setPhoto(id, first.path)
+        manager.setPhoto(id, second.path)
+        assertEquals("Level 2", sessions.get(id)!!.note)
+        assertTrue(!first.exists() && second.exists())
+        manager.delete(id)
+        assertNotNull(sessions.get(id))
+        manager.end(null)
+        manager.delete(id)
+        assertNull(sessions.get(id))
+        assertTrue(!second.exists())
     }
 
     @Test fun `ending stores the cost and cancels alarms`() = runBlocking {

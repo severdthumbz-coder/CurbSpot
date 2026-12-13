@@ -40,6 +40,7 @@ object HistoryQuery {
                 (filter.cityId == null || s.cityId == filter.cityId) &&
                 (needle.isEmpty() ||
                     s.address.contains(needle, ignoreCase = true) ||
+                    s.note.contains(needle, ignoreCase = true) ||
                     s.parkingZoneId?.contains(needle, ignoreCase = true) == true) &&
                 when (filter.range) {
                     HistoryRange.ALL -> true

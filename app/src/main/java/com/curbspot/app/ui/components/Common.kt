@@ -162,3 +162,13 @@ fun SpotDot(spots: Int) {
 fun Loading() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
 }
+
+/** Shown where compass side names are a guess. */
+@Composable
+fun UnverifiedSidesNote() {
+    Text(
+        "Side names aren't confirmed for this street. Check which way it runs.",
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodySmall,
+    )
+}

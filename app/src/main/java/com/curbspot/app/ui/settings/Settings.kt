@@ -62,6 +62,10 @@ class SettingsViewModel @Inject constructor(
     fun setNearbyAlerts(enabled: Boolean) {
         viewModelScope.launch { repository.setNearbyAlerts(enabled) }
     }
+
+    fun setCarDevice(address: String?, name: String?) {
+        viewModelScope.launch { repository.setCarDevice(address, name) }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -117,6 +121,7 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewMo
                     Text("  Alert within one mile")
                 }
             }
+            CarBluetoothSection(settings, viewModel::setCarDevice)
             NotificationPermissionCard(permissions, refresh)
             if (settings.nearbyAlertsEnabled) NearbyAlertPermissionCard(permissions, refresh)
             ExactAlarmCard(permissions)

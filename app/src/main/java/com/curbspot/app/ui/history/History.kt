@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ListItem
@@ -51,12 +53,18 @@ import com.curbspot.app.domain.model.City
 import com.curbspot.app.domain.model.ParkingSession
 import com.curbspot.app.domain.repository.SessionRepository
 import com.curbspot.app.domain.repository.StreetRepository
+import com.curbspot.app.ui.components.CURB_ZOOM
+import com.curbspot.app.ui.components.MapPin
+import com.curbspot.app.ui.components.NoteAndPhoto
+import com.curbspot.app.ui.components.ParkingMap
 import com.curbspot.app.ui.components.ScreenBar
 import com.curbspot.app.ui.components.Section
 import com.curbspot.app.ui.components.formatDateTime
+import com.curbspot.app.ui.components.formatMinutes
 import com.curbspot.app.ui.components.openInMaps
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Clock
+import java.time.Duration
 import java.time.ZoneId
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -97,7 +105,15 @@ class HistoryViewModel @Inject constructor(
     fun change(transform: (HistoryFilter) -> HistoryFilter) = filter.update(transform)
 
     fun delete(id: Long) {
-        viewModelScope.launch { repository.delete(id) }
+        viewModelScope.launch { manager.delete(id) }
+    }
+
+    fun setNote(id: Long, note: String) {
+        viewModelScope.launch { manager.setNote(id, note) }
+    }
+
+    fun setPhoto(id: Long, path: String) {
+        viewModelScope.launch { manager.setPhoto(id, path) }
     }
 
     fun setCost(id: Long, cents: Long) {
@@ -112,12 +128,38 @@ fun HistoryScreen(
     viewModel: HistoryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var selected by remember { mutableStateOf<ParkingSession?>(null) }
+    // Saved, so the dialog is still there if the camera pushed the app out of memory.
+    var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showMap by rememberSaveable { mutableStateOf(false) }
     val filter = state.filter
 
     Column(Modifier.fillMaxSize()) {
         ScreenBar("Parking history")
-        LazyColumn(
+        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !showMap, onClick = { showMap = false }, label = { Text("List") })
+            FilterChip(selected = showMap, onClick = { showMap = true }, label = { Text("Map of spots") })
+        }
+        if (showMap) {
+            // Outside the scrolling list, so dragging the map moves the map.
+            val latest = state.sessions.firstOrNull()
+            if (latest == null) {
+                Text("No past sessions match.", Modifier.padding(16.dp))
+            } else {
+                Text(
+                    "Showing the sessions matched by the filters on the list.",
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                ParkingMap(
+                    target = latest.location,
+                    pins = state.sessions.map {
+                        MapPin(it.id, it.location, "${it.address}, ${formatDateTime(it.startedAt, ZoneId.of(it.timeZoneId))}")
+                    },
+                    onPinClick = { selectedId = it },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+            }
+        } else LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -132,7 +174,7 @@ fun HistoryScreen(
                 OutlinedTextField(
                     value = filter.query,
                     onValueChange = { text -> viewModel.change { it.copy(query = text) } },
-                    label = { Text("Search address or zone ID") },
+                    label = { Text("Search address, note or zone ID") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -175,10 +217,15 @@ fun HistoryScreen(
             if (state.sessions.isEmpty()) item { Text("No past sessions match.") }
             items(state.sessions, key = { it.id }) { session ->
                 ListItem(
-                    modifier = Modifier.clickable { selected = session },
+                    modifier = Modifier.clickable { selectedId = session.id },
                     headlineContent = { Text(session.address) },
                     supportingContent = {
-                        Text(formatDateTime(session.startedAt, ZoneId.of(session.timeZoneId)))
+                        val detail = listOfNotNull(
+                            formatDateTime(session.startedAt, ZoneId.of(session.timeZoneId)),
+                            session.side?.label,
+                            session.note.takeIf { it.isNotEmpty() },
+                        )
+                        Text(detail.joinToString(" · "))
                     },
                     trailingContent = { Text(Money.format(session.costCents)) },
                 )
@@ -186,21 +233,20 @@ fun HistoryScreen(
         }
     }
 
-    selected?.let { session ->
+    state.sessions.firstOrNull { it.id == selectedId }?.let { session ->
         SessionDialog(
             session = session,
-            onDismiss = { selected = null },
+            onDismiss = { selectedId = null },
             onParkAgain = {
-                selected = null
+                selectedId = null
                 onParkAgain(session.id)
             },
-            onSaveCost = {
-                viewModel.setCost(session.id, it)
-                selected = null
-            },
+            onSaveCost = { viewModel.setCost(session.id, it) },
+            onSaveNote = { viewModel.setNote(session.id, it) },
+            onPhoto = { viewModel.setPhoto(session.id, it) },
             onDelete = {
                 viewModel.delete(session.id)
-                selected = null
+                selectedId = null
             },
         )
     }
@@ -212,17 +258,39 @@ private fun SessionDialog(
     onDismiss: () -> Unit,
     onParkAgain: () -> Unit,
     onSaveCost: (Long) -> Unit,
+    onSaveNote: (String) -> Unit,
+    onPhoto: (String) -> Unit,
     onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
     var cost by rememberSaveable(session.id) { mutableStateOf(Money.plain(session.costCents)) }
     val cents = Money.parseCents(cost)
+    val zone = ZoneId.of(session.timeZoneId)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(session.address) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Parked ${formatDateTime(session.startedAt, zone)}")
+                session.endedAt?.let {
+                    val minutes = Duration.between(session.startedAt, it).toMinutes().toInt()
+                    Text("Left ${formatDateTime(it, zone)} after ${formatMinutes(minutes)}")
+                }
                 session.side?.let { Text(it.label) }
+                ParkingMap(
+                    target = session.location,
+                    carLocation = session.location,
+                    interactive = false,
+                    zoom = CURB_ZOOM,
+                    modifier = Modifier.fillMaxWidth().height(160.dp),
+                )
+                OutlinedButton(onClick = { openInMaps(context, session.location, session.address) }) {
+                    Text("Open in Maps")
+                }
+                NoteAndPhoto(session, onSaveNote, onPhoto)
                 OutlinedTextField(
                     value = cost,
                     onValueChange = { cost = it },
@@ -231,12 +299,10 @@ private fun SessionDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                 )
-                OutlinedButton(onClick = { cents?.let(onSaveCost) }, enabled = cents != null) {
-                    Text("Save cost")
-                }
-                OutlinedButton(onClick = { openInMaps(context, session.location, session.address) }) {
-                    Text("Open in Maps")
-                }
+                OutlinedButton(
+                    onClick = { cents?.let(onSaveCost) },
+                    enabled = cents != null && cents != session.costCents,
+                ) { Text("Save cost") }
                 TextButton(onClick = onDelete) { Text("Delete from history") }
             }
         },

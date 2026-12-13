@@ -67,6 +67,7 @@ import com.curbspot.app.ui.components.ParkingMap
 import com.curbspot.app.ui.components.ScreenBar
 import com.curbspot.app.ui.components.Section
 import com.curbspot.app.ui.components.SpotBadge
+import com.curbspot.app.ui.components.UnverifiedSidesNote
 import com.curbspot.app.ui.components.chanceLabel
 import com.curbspot.app.ui.permissions.rememberLocationRequest
 import com.curbspot.app.ui.permissions.rememberPermissionStatus
@@ -257,6 +258,7 @@ private fun DestinationCard(destination: DestinationResult, onDetails: () -> Uni
                 }
             }
         }
+        if (!report.segment.sidesVerified) UnverifiedSidesNote()
         if (report.segment.alternateSide.isNotEmpty()) {
             val recommended = destination.recommendedSide
             Surface(

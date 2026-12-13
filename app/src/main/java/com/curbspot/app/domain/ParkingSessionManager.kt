@@ -7,6 +7,7 @@ import com.curbspot.app.domain.repository.SessionNotifier
 import com.curbspot.app.domain.repository.SessionRepository
 import com.curbspot.app.domain.repository.SettingsRepository
 import com.curbspot.app.domain.repository.StreetRepository
+import java.io.File
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -52,6 +53,27 @@ class ParkingSessionManager @Inject constructor(
     suspend fun setCost(sessionId: Long, cents: Long) = lock.withLock {
         val session = sessions.get(sessionId) ?: return@withLock
         sessions.update(session.copy(costCents = cents))
+    }
+
+    suspend fun setNote(sessionId: Long, note: String) = lock.withLock {
+        val session = sessions.get(sessionId) ?: return@withLock
+        sessions.update(session.copy(note = note.trim()))
+    }
+
+    /** Replaces any earlier photo and removes its file. */
+    suspend fun setPhoto(sessionId: Long, path: String) = lock.withLock {
+        val session = sessions.get(sessionId) ?: return@withLock
+        sessions.update(session.copy(photoPath = path))
+        session.photoPath?.takeIf { it != path }?.let { File(it).delete() }
+        Unit
+    }
+
+    suspend fun delete(sessionId: Long) = lock.withLock {
+        val session = sessions.get(sessionId) ?: return@withLock
+        if (session.isActive) return@withLock
+        sessions.delete(sessionId)
+        session.photoPath?.let { File(it).delete() }
+        Unit
     }
 
     suspend fun end(costCents: Long?) = lock.withLock {

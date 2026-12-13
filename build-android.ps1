@@ -138,7 +138,18 @@ if ($LASTEXITCODE -ne 0) { Stop-Build "Gradle failed (exit $LASTEXITCODE). See t
 $variant = $Configuration.ToLower()
 $apk = Join-Path $PSScriptRoot "app/build/outputs/apk/$variant/app-$variant.apk"
 if (-not (Test-Path -LiteralPath $apk)) { Stop-Build "Gradle succeeded but the APK is missing: $apk" 1 }
-Write-Host "APK: $((Resolve-Path -LiteralPath $apk).Path)" -ForegroundColor Green
+# A named copy to keep and share, e.g. dist\CurbSpot.v1.0.0.3.apk. Gradle's own file stays put,
+# and this is not apk\, which check-ci.bat empties.
+$version = @{}
+Get-Content -LiteralPath 'version.properties' | ForEach-Object {
+    if ($_ -match '^\s*(\w+)\s*=\s*(.*?)\s*$') { $version[$Matches[1]] = $Matches[2] }
+}
+$outDir = Join-Path $PSScriptRoot 'dist'
+if ($Configuration -eq 'Release') { $outDir = Join-Path $outDir 'release' }
+New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+$named = Join-Path $outDir "CurbSpot.v$($version['VERSION_NAME']).$($version['VERSION_CODE']).apk"
+Copy-Item -LiteralPath $apk -Destination $named -Force
+Write-Host "APK: $named" -ForegroundColor Green
 if ($Configuration -eq 'Release') {
     Write-Host "AAB: $(Join-Path $PSScriptRoot 'app/build/outputs/bundle/release/app-release.aab')" -ForegroundColor Green
 }
