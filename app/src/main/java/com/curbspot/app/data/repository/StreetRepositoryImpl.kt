@@ -11,6 +11,7 @@ import com.curbspot.app.domain.model.City
 import com.curbspot.app.domain.model.GeoPoint
 import com.curbspot.app.domain.model.StreetReport
 import com.curbspot.app.domain.model.StreetSegment
+import com.curbspot.app.domain.repository.GeocodingRepository
 import com.curbspot.app.domain.repository.StreetRepository
 import java.time.Clock
 import java.time.LocalDate
@@ -29,6 +30,7 @@ class StreetRepositoryImpl @Inject constructor(
     private val curbRules: CurbRulesSource,
     private val works: StreetWorksSource,
     private val road: RoadAttributesSource,
+    private val geocoding: GeocodingRepository,
     private val clock: Clock,
 ) : StreetRepository {
 
@@ -45,11 +47,21 @@ class StreetRepositoryImpl @Inject constructor(
     ): List<StreetReport> =
         geometry.blocksAround(cityId, destination, streetName, streetBearing).map { report(it) }
 
-    override suspend fun nearby(cityId: String, center: GeoPoint): List<StreetReport> =
-        geometry.blocksAround(cityId, center, "Demo street").map { report(it) }
+    override suspend fun nearby(cityId: String, center: GeoPoint): List<StreetReport> {
+        val street = geocoding.streetAt(center, city(cityId))
+        return geometry.blocksAround(cityId, center, street?.streetName, street?.streetBearing)
+            .map { report(it) }
+    }
 
     override suspend fun report(segmentId: String): StreetReport? =
-        geometry.block(segmentId)?.let { report(it) }
+        geometry.block(segmentId)?.let { report(named(it)) }
+
+    /** Ids saved by earlier versions can carry a placeholder instead of the street's name. */
+    private suspend fun named(block: BlockGeometry): BlockGeometry {
+        if (block.streetName != PLACEHOLDER_NAME) return block
+        val street = geocoding.streetAt(block.location, city(block.cityId))?.streetName
+        return block.copy(streetName = street ?: "Unnamed street")
+    }
 
     override suspend fun findStreet(cityId: String, query: String): StreetReport? =
         geometry.findByName(cityId, query)?.let { report(it) }
@@ -87,5 +99,9 @@ class StreetRepositoryImpl @Inject constructor(
             isSimulated = occupancy.isSimulated,
         )
         return StreetReport(segment, estimate)
+    }
+
+    private companion object {
+        const val PLACEHOLDER_NAME = "Demo street"
     }
 }

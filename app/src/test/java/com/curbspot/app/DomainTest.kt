@@ -1,5 +1,8 @@
 package com.curbspot.app
 
+import com.curbspot.app.domain.model.City
+import com.curbspot.app.domain.model.Place
+import com.curbspot.app.domain.repository.GeocodingRepository
 import com.curbspot.app.data.repository.StreetRepositoryImpl
 import com.curbspot.app.data.source.mock.MockCurbRulesSource
 import com.curbspot.app.data.source.mock.MockGeometrySource
@@ -277,7 +280,7 @@ class DomainTest {
     @Test fun `mock repository is deterministic and internally consistent`() = runBlocking {
         val repository = StreetRepositoryImpl(
             MockGeometrySource(), MockOccupancySource(), MockCurbRulesSource(), MockStreetWorksSource(),
-            MockRoadAttributesSource(), Clock.fixed(at(3, 2, 9), ZoneOffset.UTC),
+            MockRoadAttributesSource(), geocoder("Pulaski Street"), Clock.fixed(at(3, 2, 9), ZoneOffset.UTC),
         )
         for (city in repository.cities()) {
             val reports = repository.search(city.id, city.center, "Test | Street")
@@ -291,5 +294,27 @@ class DomainTest {
             }
         }
         assertNull(repository.report("garbage"))
+    }
+
+    private fun geocoder(street: String?) = object : GeocodingRepository {
+        override suspend fun find(query: String, city: City): Place? = null
+        override suspend fun describe(point: GeoPoint): String? = null
+        override suspend fun streetAt(point: GeoPoint, city: City): Place? =
+            street?.let { Place(it, point, it, 90.0) }
+    }
+
+    private fun repository(street: String?) = StreetRepositoryImpl(
+        MockGeometrySource(), MockOccupancySource(), MockCurbRulesSource(), MockStreetWorksSource(),
+        MockRoadAttributesSource(), geocoder(street), Clock.fixed(at(3, 2, 9), ZoneOffset.UTC),
+    )
+
+    @Test fun `browsing names the real street, never a placeholder`() = runBlocking {
+        val point = GeoPoint(40.6950, -73.9420)
+        val named = repository("Pulaski Street").nearby("nyc", point)
+        assertEquals("Pulaski Street", named.first().segment.streetName)
+        val unknown = repository(null).nearby("nyc", point)
+        assertEquals("Unnamed street", unknown.first().segment.streetName)
+        val old = "gen|nyc|40.69500|-73.94200|Demo street|destination block|-"
+        assertEquals("Pulaski Street", repository("Pulaski Street").report(old)?.segment?.streetName)
     }
 }

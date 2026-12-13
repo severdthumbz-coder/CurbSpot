@@ -74,6 +74,9 @@ interface SettingsRepository {
 interface GeocodingRepository {
     suspend fun find(query: String, city: City): Place?
     suspend fun describe(point: GeoPoint): String?
+
+    /** The street at [point], with its direction if that can be worked out, or null if unknown. */
+    suspend fun streetAt(point: GeoPoint, city: City): Place?
 }
 
 interface LocationRepository {

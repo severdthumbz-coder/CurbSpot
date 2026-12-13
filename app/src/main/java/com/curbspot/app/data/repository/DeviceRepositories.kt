@@ -144,6 +144,22 @@ class AndroidGeocodingRepository @Inject constructor(
         )
     }
 
+    override suspend fun streetAt(point: GeoPoint, city: City): Place? {
+        val results = at(point)
+        val house = results.firstOrNull { it.thoroughfare != null && it.subThoroughfare != null }
+            ?: results.firstOrNull { it.thoroughfare != null }
+            ?: return null
+        val name = house.thoroughfare ?: return null
+        return Place(
+            label = name,
+            location = point,
+            streetName = name,
+            streetBearing = bearingOf(house)
+                ?: name.takeIf { city.id == "nyc" && isManhattan(house) }
+                    ?.let(StreetDirections::manhattanBearing),
+        )
+    }
+
     /**
      * Which way the street runs, found by looking up another house number on it. Returns null
      * if the device's geocoder cannot place a second house.

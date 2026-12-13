@@ -136,7 +136,8 @@ class ParkHereViewModel @Inject constructor(
             adjusted = current.adjusted,
             sidesVerified = segment?.sidesVerified ?: true,
             loading = false,
-            address = labelArg ?: past?.address ?: segment?.displayName.orEmpty(),
+            address = labelArg ?: past?.address?.takeUnless { it.startsWith("Demo street") }
+                ?: segment?.displayName.orEmpty(),
             cityId = city.id,
             timeZoneId = city.timeZoneId,
             segmentId = segment?.id,
