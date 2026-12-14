@@ -328,7 +328,9 @@ private fun ActiveSession(session: ParkingSession, viewModel: ParkHereViewModel)
             when {
                 !session.signsRead && move.at <= now -> "Scheduled street cleaning is in effect on your side now."
                 !session.signsRead -> "Move before $time for street cleaning."
-                move.at > now -> "Legal until $time. Then ${move.reason.label} starts or runs out."
+                move.at > now && move.reason == MoveReason.TIME_LIMIT ->
+                    "Legal until $time, when the posted time limit runs out."
+                move.at > now -> "Legal until $time, when ${move.reason.label} starts."
                 move.reason == MoveReason.TIME_LIMIT -> "The posted time limit ran out at $time."
                 else -> "Signs on your side don't allow parking now (${move.reason.label}). Check them."
             },
