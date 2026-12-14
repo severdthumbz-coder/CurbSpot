@@ -1,5 +1,8 @@
 package com.curbspot.app.data.repository
 
+import com.curbspot.app.domain.model.StreetSide
+import com.curbspot.app.domain.model.StreetLine
+import com.curbspot.app.domain.model.ParkedPlace
 import com.curbspot.app.domain.logic.StreetSnap
 import com.curbspot.app.domain.logic.TrafficArrows
 import com.curbspot.app.domain.model.GeoPoint
@@ -26,6 +29,7 @@ import org.json.JSONException
 class NycTrafficDirections @Inject constructor() : TrafficDirectionRepository {
 
     private val cache = ConcurrentHashMap<String, List<OneWayStreet>>()
+    private val lineCache = ConcurrentHashMap<String, List<StreetLine>>()
 
     override suspend fun oneWayStreets(center: GeoPoint, radiusMeters: Int): List<OneWayStreet> {
         if (!covers(center)) return emptyList()
@@ -60,6 +64,26 @@ class NycTrafficDirections @Inject constructor() : TrafficDirectionRepository {
         }
     }
 
+    override suspend fun parkedPlace(point: GeoPoint, heading: Double, side: StreetSide?): ParkedPlace? {
+        if (!covers(point)) return null
+        // About 10 m squares: the answer only changes from one block to another.
+        val key = String.format(Locale.US, "%.4f|%.4f", point.lat, point.lng)
+        val lines = lineCache[key] ?: withContext(Dispatchers.IO) {
+            try {
+                // Two-way streets count here too; only their line matters, not their direction.
+                rows(download(point, SNAP_METERS, ALL_ROADS)).map { StreetLine(it.second, it.third) }.also {
+                    if (lineCache.size > 200) lineCache.clear()
+                    lineCache[key] = it
+                }
+            } catch (e: IOException) {
+                null
+            } catch (e: JSONException) {
+                null
+            }
+        } ?: return null
+        return TrafficArrows.parkedPlace(point, heading, side, lines)
+    }
+
     private fun covers(point: GeoPoint) = point.lat in 40.47..40.93 && point.lng in -74.27..-73.68
 
     private fun download(center: GeoPoint, radiusMeters: Int, directions: String): String {
@@ -67,7 +91,7 @@ class NycTrafficDirections @Inject constructor() : TrafficDirectionRepository {
             " AND trafdir in($directions)"
         val url = URL(
             "https://data.cityofnewyork.us/resource/inkn-q76z.json" +
-                "?%24select=trafdir,the_geom&%24limit=400&%24where=" + URLEncoder.encode(where, "UTF-8"),
+                "?%24select=trafdir,streetwidth,the_geom&%24limit=400&%24where=" + URLEncoder.encode(where, "UTF-8"),
         )
         val connection = url.openConnection() as HttpURLConnection
         connection.connectTimeout = 6_000
@@ -82,14 +106,14 @@ class NycTrafficDirections @Inject constructor() : TrafficDirectionRepository {
         }
     }
 
-    private fun parse(body: String): List<OneWayStreet> = rows(body).mapNotNull { (code, points) ->
+    private fun parse(body: String): List<OneWayStreet> = rows(body).mapNotNull { (code, points, _) ->
         TrafficArrows.travelPath(points, code)?.let(::OneWayStreet)
     }
 
-    /** Each line of each street, with its traffic direction code. */
-    private fun rows(body: String): List<Pair<String, List<GeoPoint>>> {
+    /** Each line of each street, with its traffic direction code and width in feet. */
+    private fun rows(body: String): List<Triple<String, List<GeoPoint>, Double?>> {
         val rows = JSONArray(body)
-        val result = mutableListOf<Pair<String, List<GeoPoint>>>()
+        val result = mutableListOf<Triple<String, List<GeoPoint>, Double?>>()
         for (i in 0 until rows.length()) {
             val row = rows.getJSONObject(i)
             val lines = row.getJSONObject("the_geom").getJSONArray("coordinates")
@@ -99,7 +123,7 @@ class NycTrafficDirections @Inject constructor() : TrafficDirectionRepository {
                     val pair = line.getJSONArray(k)
                     GeoPoint(pair.getDouble(1), pair.getDouble(0))
                 }
-                result += row.getString("trafdir") to points
+                result += Triple(row.getString("trafdir"), points, row.optString("streetwidth").toDoubleOrNull())
             }
         }
         return result

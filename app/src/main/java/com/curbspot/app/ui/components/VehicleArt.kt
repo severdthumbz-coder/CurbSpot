@@ -19,6 +19,7 @@ val VehicleType.picture: Int
     get() = when (this) {
         VehicleType.SEDAN -> R.drawable.vehicle_sedan
         VehicleType.SUV -> R.drawable.vehicle_suv
+        VehicleType.SUV_BLACK -> R.drawable.vehicle_suv_black
         VehicleType.VAN -> R.drawable.vehicle_van
         VehicleType.PICKUP -> R.drawable.vehicle_pickup
         VehicleType.MOTORCYCLE -> R.drawable.vehicle_motorcycle
@@ -36,6 +37,7 @@ private val VehicleType.rearPicture: Int
     get() = when (this) {
         VehicleType.SEDAN -> R.drawable.vehicle_sedan_rear
         VehicleType.SUV -> R.drawable.vehicle_suv_rear
+        VehicleType.SUV_BLACK -> R.drawable.vehicle_suv_black_rear
         VehicleType.VAN -> R.drawable.vehicle_van_rear
         VehicleType.PICKUP -> R.drawable.vehicle_pickup_rear
         VehicleType.MOTORCYCLE -> R.drawable.vehicle_motorcycle_rear
@@ -53,6 +55,7 @@ private val VehicleType.upPicture: Int
     get() = when (this) {
         VehicleType.SEDAN -> R.drawable.vehicle_sedan_up
         VehicleType.SUV -> R.drawable.vehicle_suv_up
+        VehicleType.SUV_BLACK -> R.drawable.vehicle_suv_black_up
         VehicleType.VAN -> R.drawable.vehicle_van_up
         VehicleType.PICKUP -> R.drawable.vehicle_pickup_up
         VehicleType.MOTORCYCLE -> R.drawable.vehicle_motorcycle_up
@@ -70,6 +73,7 @@ private val VehicleType.downPicture: Int
     get() = when (this) {
         VehicleType.SEDAN -> R.drawable.vehicle_sedan_down
         VehicleType.SUV -> R.drawable.vehicle_suv_down
+        VehicleType.SUV_BLACK -> R.drawable.vehicle_suv_black_down
         VehicleType.VAN -> R.drawable.vehicle_van_down
         VehicleType.PICKUP -> R.drawable.vehicle_pickup_down
         VehicleType.MOTORCYCLE -> R.drawable.vehicle_motorcycle_down
@@ -87,6 +91,7 @@ private val VehicleType.sidePicture: Int
     get() = when (this) {
         VehicleType.SEDAN -> R.drawable.vehicle_sedan_side
         VehicleType.SUV -> R.drawable.vehicle_suv_side
+        VehicleType.SUV_BLACK -> R.drawable.vehicle_suv_black_side
         VehicleType.VAN -> R.drawable.vehicle_van_side
         VehicleType.PICKUP -> R.drawable.vehicle_pickup_side
         VehicleType.MOTORCYCLE -> R.drawable.vehicle_motorcycle_side
@@ -104,6 +109,7 @@ private val VehicleType.sideLeftPicture: Int
     get() = when (this) {
         VehicleType.SEDAN -> R.drawable.vehicle_sedan_side_left
         VehicleType.SUV -> R.drawable.vehicle_suv_side_left
+        VehicleType.SUV_BLACK -> R.drawable.vehicle_suv_black_side_left
         VehicleType.VAN -> R.drawable.vehicle_van_side_left
         VehicleType.PICKUP -> R.drawable.vehicle_pickup_side_left
         VehicleType.MOTORCYCLE -> R.drawable.vehicle_motorcycle_side_left
@@ -121,6 +127,7 @@ private val VehicleType.rearLeftPicture: Int
     get() = when (this) {
         VehicleType.SEDAN -> R.drawable.vehicle_sedan_rear_left
         VehicleType.SUV -> R.drawable.vehicle_suv_rear_left
+        VehicleType.SUV_BLACK -> R.drawable.vehicle_suv_black_rear_left
         VehicleType.VAN -> R.drawable.vehicle_van_rear_left
         VehicleType.PICKUP -> R.drawable.vehicle_pickup_rear_left
         VehicleType.MOTORCYCLE -> R.drawable.vehicle_motorcycle_rear_left
@@ -138,6 +145,7 @@ private val VehicleType.frontRightPicture: Int
     get() = when (this) {
         VehicleType.SEDAN -> R.drawable.vehicle_sedan_front_right
         VehicleType.SUV -> R.drawable.vehicle_suv_front_right
+        VehicleType.SUV_BLACK -> R.drawable.vehicle_suv_black_front_right
         VehicleType.VAN -> R.drawable.vehicle_van_front_right
         VehicleType.PICKUP -> R.drawable.vehicle_pickup_front_right
         VehicleType.MOTORCYCLE -> R.drawable.vehicle_motorcycle_front_right

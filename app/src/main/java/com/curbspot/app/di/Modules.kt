@@ -1,5 +1,7 @@
 package com.curbspot.app.di
 
+import com.curbspot.app.data.local.MIGRATION_5_6
+import com.curbspot.app.data.local.MIGRATION_4_5
 import com.curbspot.app.domain.repository.TrafficDirectionRepository
 import com.curbspot.app.data.repository.NycTrafficDirections
 import com.curbspot.app.data.local.MIGRATION_2_3
@@ -93,7 +95,7 @@ object PlatformModule {
     @Singleton
     fun database(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, "curbspot.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
             .build()
 
     @Provides fun sessionDao(db: AppDatabase): SessionDao = db.sessionDao()

@@ -56,7 +56,7 @@ class AppNotifier @Inject constructor(
         manager.cancel(TAG_PROMPT, PROMPT_ID)
         post(
             TAG_TIMER, session.id,
-            builder(TIMER, "Parked: ${session.address}", "Expected until ${time(session, session.expectedEndAt)}")
+            builder(TIMER, "Parked: ${session.address}", "Expected by ${time(session, session.expectedEndAt)}")
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 // The system draws the running timer, so no foreground service is needed.
@@ -72,7 +72,7 @@ class AppNotifier @Inject constructor(
             builder(
                 EXPIRY,
                 "Check your parking time",
-                "${session.address}: expected end ${time(session, session.expectedEndAt)}",
+                "${session.address}: expected by ${time(session, session.expectedEndAt)}",
             ),
         )
     }
@@ -84,6 +84,7 @@ class AppNotifier @Inject constructor(
             MoveReason.CLEANING -> "Move your car for street cleaning" to "cleaning starts $time"
             MoveReason.BAN -> "Move your car: no parking soon" to "parking is not allowed from $time"
             MoveReason.TIME_LIMIT -> "Move your car: time limit" to "the posted limit runs out $time"
+            MoveReason.TEMPORARY -> "Move your car: temporary sign" to "the sign you noted applies from $time"
         }
         post(TAG_CLEANING, session.id, builder(CLEANING, title, "${session.address}: $text"))
     }

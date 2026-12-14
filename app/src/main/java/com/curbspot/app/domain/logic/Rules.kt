@@ -91,7 +91,7 @@ object ReminderPlanner {
     }
 
     fun termsOf(session: ParkingSession) =
-        CurbTerms(session.cleaningWindows, session.banWindows, session.timeLimits)
+        CurbTerms(session.cleaningWindows, session.banWindows, session.timeLimits, session.tempMoveBy)
 }
 
 object NearbyAlertPolicy {

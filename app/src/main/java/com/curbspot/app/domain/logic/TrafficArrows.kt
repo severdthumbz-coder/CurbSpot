@@ -1,5 +1,8 @@
 package com.curbspot.app.domain.logic
 
+import com.curbspot.app.domain.model.StreetSide
+import com.curbspot.app.domain.model.StreetLine
+import com.curbspot.app.domain.model.ParkedPlace
 import com.curbspot.app.domain.model.GeoPoint
 import com.curbspot.app.domain.model.OneWayStreet
 import kotlin.math.PI
@@ -61,6 +64,53 @@ object TrafficArrows {
         .filter { (heading, distance) -> distance <= maxMeters && abs(cos((heading - axis) * PI / 180)) > 0.7 }
         .minByOrNull { it.second }
         ?.first
+
+    /**
+     * A vehicle parked at [point], lined up with the closest of [lines] running roughly the way of
+     * [heading] and, when [side] is known, drawn against that curb, level with where it is. The
+     * estimated street angle can be well off, and a GPS point is often in the middle of the road.
+     */
+    fun parkedPlace(point: GeoPoint, heading: Double, side: StreetSide?, lines: List<StreetLine>): ParkedPlace? {
+        val (line, a, b) = lines.asSequence()
+            .flatMap { line -> line.path.zipWithNext().asSequence().map { Triple(line, it.first, it.second) } }
+            .filter { (_, a, b) -> abs(cos((StreetDirections.bearing(a, b) - heading) * PI / 180)) > 0.7 }
+            .map { it to distanceToLeg(point, it.second, it.third) }
+            .filter { it.second <= NEAR_METERS }
+            .minByOrNull { it.second }
+            ?.first ?: return null
+        val street = StreetDirections.bearing(a, b)
+        val along = if (cos((street - heading) * PI / 180) >= 0) street else street + 180
+        if (side == null) return ParkedPlace(point, along.mod(360.0))
+
+        val compass = when (side) {
+            StreetSide.NORTH -> 0.0
+            StreetSide.EAST -> 90.0
+            StreetSide.SOUTH -> 180.0
+            StreetSide.WEST -> 270.0
+        }
+        // Of the two directions square to the street, the one that points to the chosen side.
+        val across = listOf(street + 90, street - 90).maxBy { cos((it - compass) * PI / 180) }
+        val width = (line.widthFeet?.takeIf { it > 0 } ?: USUAL_WIDTH_FEET) * METERS_PER_FOOT
+        val out = maxOf(width / 2 - HALF_VEHICLE_METERS, 0.0)
+        return ParkedPlace(StreetDirections.move(onLine(point, a, b), across, out), along.mod(360.0))
+    }
+
+    /** The point of the leg level with [point]. */
+    private fun onLine(point: GeoPoint, a: GeoPoint, b: GeoPoint): GeoPoint {
+        val shrink = cos(point.lat * PI / 180)
+        val ax = (a.lng - point.lng) * shrink
+        val ay = a.lat - point.lat
+        val dx = (b.lng - a.lng) * shrink
+        val dy = b.lat - a.lat
+        val length = dx * dx + dy * dy
+        val t = if (length == 0.0) 0.0 else (-(ax * dx + ay * dy) / length).coerceIn(0.0, 1.0)
+        return GeoPoint(a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t)
+    }
+
+    private const val NEAR_METERS = 25.0
+    private const val USUAL_WIDTH_FEET = 30.0
+    private const val METERS_PER_FOOT = 0.3048
+    private const val HALF_VEHICLE_METERS = 1.2
 
     private fun distanceToLeg(point: GeoPoint, a: GeoPoint, b: GeoPoint): Double {
         // Flat-earth metres around the point, which is ample over one block.

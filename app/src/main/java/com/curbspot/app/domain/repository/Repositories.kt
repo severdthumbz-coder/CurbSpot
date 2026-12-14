@@ -1,5 +1,7 @@
 package com.curbspot.app.domain.repository
 
+import com.curbspot.app.domain.model.StreetSide
+import com.curbspot.app.domain.model.ParkedPlace
 import com.curbspot.app.domain.logic.MoveReason
 import com.curbspot.app.domain.model.OneWayStreet
 import com.curbspot.app.domain.model.VehicleType
@@ -98,6 +100,12 @@ interface TrafficDirectionRepository {
      * Null where there is no data or no connection.
      */
     suspend fun curbPoint(point: GeoPoint, axis: Double?): GeoPoint?
+
+    /**
+     * Where to draw a vehicle parked at [point]: turned to run along the street and, when [side] is
+     * known, moved against that curb. Null where the street's line is not known.
+     */
+    suspend fun parkedPlace(point: GeoPoint, heading: Double, side: StreetSide?): ParkedPlace? = null
 }
 
 interface LiveParkingRepository {

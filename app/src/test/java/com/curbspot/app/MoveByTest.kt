@@ -1,5 +1,12 @@
 package com.curbspot.app
 
+import com.curbspot.app.domain.logic.ReminderPlanner
+import com.curbspot.app.domain.logic.MoveBy
+import com.curbspot.app.domain.model.ParkingSession
+import com.curbspot.app.domain.logic.ShareMessage
+import com.curbspot.app.domain.logic.Geo
+import com.curbspot.app.domain.model.StreetLine
+import com.curbspot.app.domain.logic.TrafficArrows
 import com.curbspot.app.data.repository.CurbDownload
 import com.curbspot.app.data.repository.SignStore
 import com.curbspot.app.domain.logic.CurbTerms
@@ -116,6 +123,74 @@ class MoveByTest {
         assertEquals(30, hydrantFeet(3.0))
         // Across the street.
         assertEquals(0, hydrantFeet(-34.0))
+    }
+
+    @Test fun `a parked vehicle follows the street line and sits at its curb`() {
+        val at = GeoPoint(40.6900, -73.9400)
+        // Runs a little north of due east, as Pulaski Street does, and is 34 ft curb to curb.
+        val line = StreetLine(listOf(GeoPoint(40.68995, -73.9405), GeoPoint(40.69005, -73.9395)), 34.0)
+        fun place(heading: Double, side: StreetSide?) = TrafficArrows.parkedPlace(at, heading, side, listOf(line))
+
+        assertEquals(82.5, place(66.0, null)!!.heading, 1.0)
+        assertEquals(place(66.0, null)!!.heading + 180, place(246.0, null)!!.heading, 0.001)
+        assertEquals(at, place(66.0, null)!!.point)
+
+        val north = place(66.0, StreetSide.NORTH)!!.point
+        val south = place(66.0, StreetSide.SOUTH)!!.point
+        // Half the width less half a car from the line, on either side of it.
+        assertEquals(2 * (34 * 0.3048 / 2 - 1.2), Geo.distanceMeters(north, south), 0.1)
+        assert(north.lat > at.lat && south.lat < at.lat)
+        // A cross street is not taken for this one.
+        assertNull(place(0.0, StreetSide.NORTH))
+    }
+
+    @Test fun `a shared spot gives the legal limit only when every sign was read`() {
+        val zone = ZoneId.of("America/New_York")
+        fun instant(text: String) = java.time.LocalDateTime.parse(text).atZone(zone).toInstant()
+        val cleaning = WeeklyWindow(
+            setOf(java.time.DayOfWeek.MONDAY, java.time.DayOfWeek.THURSDAY), LocalTime.of(12, 0), LocalTime.of(13, 30),
+        )
+        val start = instant("2026-12-14T06:57:00")
+        val session = ParkingSession(
+            segmentId = null, cityId = "nyc", address = "238 Pulaski St", location = GeoPoint(40.693264, -73.941613),
+            accuracyMeters = null, side = StreetSide.NORTH, parkingZoneId = null, timeZoneId = zone.id,
+            startedAt = start, expectedEndAt = start.plusSeconds(3600), endedAt = null, costCents = 0,
+            cleaningWindows = listOf(cleaning), signsRead = true,
+        )
+        val message = ShareMessage.parked(session, start)
+        assert(message.endsWith("Legal until Mon, Dec 14, 12:00 PM, when street cleaning starts")) { message }
+        assert("Expected" !in message)
+
+        val suspended = ShareMessage.parked(session, start, setOf(LocalDate.parse("2026-12-14")))
+        assert(
+            suspended.endsWith(
+                "Legal until Thu, Dec 17, 12:00 PM, when street cleaning starts\n" +
+                    "Street cleaning is suspended Mon, Dec 14",
+            ),
+        ) { suspended }
+
+        // A time the driver chose is given as well as the limit.
+        val leave = MoveByRules.leaveBy(MoveBy(instant("2026-12-14T12:00:00"), MoveReason.CLEANING), start)!!
+        assertEquals(instant("2026-12-14T11:50:00"), leave)
+        assertNull(MoveByRules.leaveBy(MoveBy(start.plusSeconds(300), MoveReason.CLEANING), start))
+        val chosen = ShareMessage.parked(session.copy(expectedEndAt = leave, timeChosen = true), start)
+        assert(
+            chosen.endsWith(
+                "Expected by Mon, Dec 14, 11:50 AM\n" +
+                    "Legal until Mon, Dec 14, 12:00 PM, when street cleaning starts",
+            ),
+        ) { chosen }
+
+        // A temporary sign takes over only when it is sooner than the posted rules.
+        val sooner = session.copy(tempMoveBy = instant("2026-12-14T09:00:00"))
+        val signed = ShareMessage.parked(sooner, start)
+        assert(signed.endsWith("Must move by Mon, Dec 14, 9:00 AM (temporary sign I noted)")) { signed }
+        val later = session.copy(tempMoveBy = instant("2026-12-15T09:00:00"))
+        assertEquals(message, ShareMessage.parked(later, start))
+        assertEquals(MoveReason.TEMPORARY, ReminderPlanner.cleaning(sooner, start, 60, emptySet())!!.reason)
+
+        val unsure = ShareMessage.parked(session.copy(signsRead = false), start)
+        assert(unsure.endsWith("Expected by Mon, Dec 14, 7:57 AM")) { unsure }
     }
 
     @Test fun `saved signs come back and can cover a neighbouring square`() {

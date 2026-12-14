@@ -14,6 +14,7 @@ enum class MoveReason(val label: String) {
     CLEANING("street cleaning"),
     BAN("a no-parking time"),
     TIME_LIMIT("the time limit"),
+    TEMPORARY("a temporary sign"),
 }
 
 /** When the car has to be gone, and why. A time in the past means the rule is already in effect. */
@@ -24,6 +25,8 @@ data class CurbTerms(
     val cleaning: List<WeeklyWindow>,
     val bans: List<WeeklyWindow> = emptyList(),
     val limits: List<TimeLimit> = emptyList(),
+    /** From a temporary sign the driver noted; like any other rule it can only end a stay sooner. */
+    val temporary: Instant? = null,
 )
 
 /**
@@ -32,6 +35,12 @@ data class CurbTerms(
  * than it needs to be.
  */
 object MoveByRules {
+
+    /** How far ahead of the legal limit a driver is offered to leave. */
+    val LEAVE_EARLY: Duration = Duration.ofMinutes(10)
+
+    /** The time to aim to leave by, or null when [move] is too close for that to be any use. */
+    fun leaveBy(move: MoveBy?, now: Instant): Instant? = move?.at?.minus(LEAVE_EARLY)?.takeIf { it > now }
 
     /**
      * Null when the answer would be a guess: no sign data for this side, a sign on it that could
@@ -70,6 +79,7 @@ object MoveByRules {
         val found = buildList {
             window(terms.cleaning, suspended)?.let { add(MoveBy(it, MoveReason.CLEANING)) }
             window(terms.bans, emptySet())?.let { add(MoveBy(it, MoveReason.BAN)) }
+            terms.temporary?.let { if (after == null || it > after) add(MoveBy(it, MoveReason.TEMPORARY)) }
             terms.limits.forEach { limit ->
                 val deadline = deadline(limit, parkedAt, zone) ?: return@forEach
                 if (after == null || deadline > after) add(MoveBy(deadline, MoveReason.TIME_LIMIT))

@@ -52,6 +52,7 @@ fun PinPickerDialog(
     heading: Double? = null,
 ) {
     val vehicle = LocalVehicleType.current
+    val facing = rememberParkedPlace(start, heading, null).second
     var satellite by rememberSaveable { mutableStateOf(false) }
     val camera = rememberCameraPositionState {
         position = CameraPosition.fromLatLngZoom(LatLng(start.lat, start.lng), CURB_ZOOM)
@@ -86,7 +87,7 @@ fun PinPickerDialog(
                             modifier = Modifier.align(Alignment.Center).size(48.dp).offset(y = (-24).dp),
                         )
                     } else {
-                        val view = heading?.let(VehicleFacing::view)
+                        val view = facing?.let(VehicleFacing::view)
                             ?: VehicleFacing.View(VehicleFacing.Pose.DOWN_LEFT)
                         Image(
                             painterResource(vehicle.pictureFor(view.pose)),

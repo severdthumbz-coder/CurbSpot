@@ -1,5 +1,6 @@
 package com.curbspot.app.ui.history
 
+import androidx.compose.runtime.rememberCoroutineScope
 import com.curbspot.app.ui.components.heading
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -88,9 +89,12 @@ data class HistoryState(
 class HistoryViewModel @Inject constructor(
     private val repository: SessionRepository,
     private val manager: ParkingSessionManager,
-    streets: StreetRepository,
-    clock: Clock,
+    private val streets: StreetRepository,
+    private val clock: Clock,
 ) : ViewModel() {
+
+    suspend fun shareMessage(session: ParkingSession): String =
+        ShareMessage.parked(session, clock.instant(), streets.suspendedDates(session.cityId))
 
     private val filter = MutableStateFlow(HistoryFilter())
 
@@ -161,6 +165,7 @@ fun HistoryScreen(
                             it.location,
                             "${it.address}, ${formatDateTime(it.startedAt, ZoneId.of(it.timeZoneId))}",
                             it.heading,
+                            it.side,
                         )
                     },
                     onPinClick = { selectedId = it },
@@ -256,6 +261,7 @@ fun HistoryScreen(
                 viewModel.delete(session.id)
                 selectedId = null
             },
+            shareMessage = { viewModel.shareMessage(session) },
         )
     }
 }
@@ -269,8 +275,10 @@ private fun SessionDialog(
     onSaveNote: (String) -> Unit,
     onPhoto: (String) -> Unit,
     onDelete: () -> Unit,
+    shareMessage: suspend () -> String,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var cost by rememberSaveable(session.id) { mutableStateOf(Money.plain(session.costCents)) }
     val cents = Money.parseCents(cost)
     val zone = ZoneId.of(session.timeZoneId)
@@ -292,6 +300,7 @@ private fun SessionDialog(
                     target = session.location,
                     carLocation = session.location,
                     carHeading = session.heading,
+                    carSide = session.side,
                     interactive = false,
                     zoom = CURB_ZOOM,
                     modifier = Modifier.fillMaxWidth().height(160.dp),
@@ -299,7 +308,7 @@ private fun SessionDialog(
                 OutlinedButton(onClick = { openInMaps(context, session.location, session.address) }) {
                     Text("Open in Maps")
                 }
-                OutlinedButton(onClick = { shareText(context, ShareMessage.parked(session), session.photoPath) }) {
+                OutlinedButton(onClick = { scope.launch { shareText(context, shareMessage(), session.photoPath) } }) {
                     Text("Share location")
                 }
                 NoteAndPhoto(session, onSaveNote, onPhoto)

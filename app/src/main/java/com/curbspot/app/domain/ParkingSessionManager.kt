@@ -42,10 +42,36 @@ class ParkingSessionManager @Inject constructor(
         val active = sessions.activeNow() ?: return@withLock
         // Extending an overdue session counts from now, not from the missed deadline.
         val base = maxOf(active.expectedEndAt, clock.instant())
-        val updated = active.copy(
-            expectedEndAt = base.plus(Duration.ofMinutes(minutes.toLong())),
-            expiryNotified = false,
-        )
+        expect(active, base.plus(Duration.ofMinutes(minutes.toLong())))
+    }
+
+    /** Sets when the driver expects to leave, and moves the reminder with it. */
+    suspend fun leaveBy(time: Instant) = lock.withLock {
+        val active = sessions.activeNow() ?: return@withLock
+        expect(active, time)
+    }
+
+    /** Records, changes or (with null) removes the time a temporary sign gives. */
+    suspend fun setTemporarySign(time: Instant?) = lock.withLock {
+        val active = sessions.activeNow() ?: return@withLock
+        // A warning already sent for a later time, or for the sign as it was, must not hide this.
+        val done = active.cleaningNotifiedFor?.takeUnless {
+            it == active.tempMoveBy || (time != null && time <= it)
+        }
+        val updated = active.copy(tempMoveBy = time, cleaningNotifiedFor = done)
+        sessions.update(updated)
+        schedule(updated)
+    }
+
+    suspend fun setTemporarySignPhoto(sessionId: Long, path: String) = lock.withLock {
+        val session = sessions.get(sessionId) ?: return@withLock
+        sessions.update(session.copy(tempSignPhoto = path))
+        session.tempSignPhoto?.takeIf { it != path }?.let { File(it).delete() }
+        Unit
+    }
+
+    private suspend fun expect(active: ParkingSession, time: Instant) {
+        val updated = active.copy(expectedEndAt = time, timeChosen = true, expiryNotified = false)
         sessions.update(updated)
         notifier.showOngoing(updated)
         schedule(updated)
@@ -86,6 +112,7 @@ class ParkingSessionManager @Inject constructor(
         if (session.isActive) return@withLock
         sessions.delete(sessionId)
         session.photoPath?.let { File(it).delete() }
+        session.tempSignPhoto?.let { File(it).delete() }
         Unit
     }
 

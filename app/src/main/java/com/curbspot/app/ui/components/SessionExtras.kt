@@ -1,5 +1,10 @@
 package com.curbspot.app.ui.components
 
+import java.time.ZoneId
+import java.time.LocalDateTime
+import java.time.Instant
+import android.app.TimePickerDialog
+import android.app.DatePickerDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -103,5 +108,92 @@ fun NoteAndPhoto(session: ParkingSession, onSaveNote: (String) -> Unit, onPhoto:
             error = "No camera app found"
         }
     }) { Text(if (session.photoPath == null) "Add photo" else "Retake photo") }
+    error?.let { Text(it) }
+}
+
+/**
+ * For a notice the city's sign data doesn't have, such as for construction or a film shoot: the
+ * driver enters when to be gone, and can keep a photo of the sign.
+ */
+@Composable
+fun TemporarySign(
+    session: ParkingSession,
+    now: Instant,
+    postedSooner: Instant?,
+    onTime: (Instant?) -> Unit,
+    onPhoto: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val zone = ZoneId.of(session.timeZoneId)
+    var pending by rememberSaveable(session.id) { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        val path = pending
+        pending = null
+        if (path != null) {
+            if (saved) onPhoto(path) else File(path).delete()
+        }
+    }
+    val image by produceState<ImageBitmap?>(null, session.tempSignPhoto) {
+        value = session.tempSignPhoto?.let { path -> withContext(Dispatchers.IO) { loadPhoto(File(path)) } }
+    }
+
+    fun pick() {
+        val start = (session.tempMoveBy ?: now).atZone(zone)
+        DatePickerDialog(
+            context,
+            { _, year, month, day ->
+                TimePickerDialog(
+                    context,
+                    { _, hour, minute ->
+                        // The picker counts months from zero.
+                        val chosen = LocalDateTime.of(year, month + 1, day, hour, minute).atZone(zone).toInstant()
+                        if (chosen > Instant.now()) {
+                            error = null
+                            onTime(chosen)
+                        } else {
+                            error = "That time has passed. Enter when you next have to be gone."
+                        }
+                    },
+                    start.hour,
+                    start.minute,
+                    false,
+                ).show()
+            },
+            start.year,
+            start.monthValue - 1,
+            start.dayOfMonth,
+        ).show()
+    }
+
+    val sign = session.tempMoveBy
+    if (sign == null) {
+        Text("See a temporary no-parking notice? Enter when you must be gone by.")
+        OutlinedButton(onClick = { pick() }) { Text("Enter time from sign") }
+    } else {
+        Text("Must move by ${formatDateTime(sign, zone)}")
+        if (postedSooner != null && postedSooner < sign) Text("The posted rules end your stay sooner.")
+        OutlinedButton(onClick = { pick() }) { Text("Change time") }
+        OutlinedButton(onClick = { onTime(null) }) { Text("Remove temporary sign") }
+    }
+    image?.let {
+        Image(
+            bitmap = it,
+            contentDescription = "Photo of the temporary sign",
+            contentScale = ContentScale.FillWidth,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    OutlinedButton(onClick = {
+        val file = newPhotoFile(context)
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.photos", file)
+        pending = file.path
+        try {
+            camera.launch(uri)
+        } catch (e: ActivityNotFoundException) {
+            pending = null
+            error = "No camera app found"
+        }
+    }) { Text(if (session.tempSignPhoto == null) "Photograph the sign" else "Retake sign photo") }
     error?.let { Text(it) }
 }

@@ -167,6 +167,11 @@ data class ParkingSession(
     val timeLimits: List<TimeLimit> = emptyList(),
     /** Every sign on the parked side was read, so a "move by" time can be given. */
     val signsRead: Boolean = false,
+    /** The driver said when they expect to leave; otherwise [expectedEndAt] is only the default. */
+    val timeChosen: Boolean = false,
+    /** When a temporary sign the driver noted says to be gone, and their photo of it. */
+    val tempMoveBy: Instant? = null,
+    val tempSignPhoto: String? = null,
 ) {
     val isActive: Boolean get() = endedAt == null
 }
@@ -197,6 +202,7 @@ enum class ThemeMode(val label: String) { SYSTEM("System"), DAY("Day"), NIGHT("N
 enum class VehicleType(val label: String) {
     SEDAN("Sedan"),
     SUV("SUV"),
+    SUV_BLACK("Black SUV"),
     VAN("Van"),
     PICKUP("Pickup"),
     MOTORCYCLE("Motorcycle"),
@@ -211,6 +217,12 @@ enum class VehicleType(val label: String) {
 
 /** One block of a one-way street, with its points in the direction of travel. */
 data class OneWayStreet(val path: List<GeoPoint>)
+
+/** The centre line of a street of either kind, with its width from curb to curb where known. */
+data class StreetLine(val path: List<GeoPoint>, val widthFeet: Double? = null)
+
+/** Where to draw a parked vehicle, and the way it points. */
+data class ParkedPlace(val point: GeoPoint, val heading: Double)
 
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,

@@ -41,6 +41,9 @@ data class SessionEntity(
     @ColumnInfo(defaultValue = "0") val facingReversed: Boolean,
     /** Ban times and time limits; empty when the signs were not all read. */
     @ColumnInfo(defaultValue = "''") val curbTerms: String,
+    @ColumnInfo(defaultValue = "0") val timeChosen: Boolean,
+    val tempMoveBy: Long?,
+    val tempSignPhoto: String?,
 )
 
 @Entity(tableName = "favorites")
@@ -149,10 +152,23 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE sessions ADD COLUMN timeChosen INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE sessions ADD COLUMN tempMoveBy INTEGER")
+        db.execSQL("ALTER TABLE sessions ADD COLUMN tempSignPhoto TEXT")
+    }
+}
+
 /** Add a Migration like the one above before changing entities. */
 @Database(
     entities = [SessionEntity::class, FavoriteEntity::class, VehicleEntity::class],
-    version = 4,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {

@@ -1,5 +1,6 @@
 package com.curbspot.app.ui.components
 
+import com.curbspot.app.domain.model.StreetSide
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -57,7 +58,13 @@ private const val NIGHT_STYLE = """[
 private fun GeoPoint.toLatLng() = LatLng(lat, lng)
 
 /** A saved location drawn on the map. */
-data class MapPin(val id: Long, val point: GeoPoint, val title: String, val heading: Double? = null)
+data class MapPin(
+    val id: Long,
+    val point: GeoPoint,
+    val title: String,
+    val heading: Double? = null,
+    val side: StreetSide? = null,
+)
 
 /**
  * @param target where the camera points; it moves only when this value changes.
@@ -77,6 +84,7 @@ fun ParkingMap(
     onPinClick: (Long) -> Unit = {},
     zoom: Float = ZOOM,
     carHeading: Double? = null,
+    carSide: StreetSide? = null,
     destination: GeoPoint? = null,
     destinationTitle: String = "",
     /** While set, the map moves with this point, until the driver drags it away. */
@@ -167,7 +175,8 @@ fun ParkingMap(
             pins.forEach { savedPin ->
                 key(savedPin.id) {
                     if (vehicle != null) {
-                        VehicleMarker(savedPin.point, vehicle, savedPin.heading, savedPin.title) {
+                        val (point, heading) = rememberParkedPlace(savedPin.point, savedPin.heading, savedPin.side)
+                        VehicleMarker(point, vehicle, heading, savedPin.title) {
                             onPinClick(savedPin.id)
                             true
                         }
@@ -203,7 +212,8 @@ fun ParkingMap(
                 )
             }
             if (carLocation != null && vehicle != null) {
-                VehicleMarker(carLocation, vehicle, carHeading, "Your vehicle")
+                val (point, heading) = rememberParkedPlace(carLocation, carHeading, carSide)
+                VehicleMarker(point, vehicle, heading, "Your vehicle")
             } else if (carLocation != null) {
                 Marker(
                     state = rememberUpdatedMarkerState(position = carLocation.toLatLng()),

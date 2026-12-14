@@ -1,5 +1,8 @@
 package com.curbspot.app.ui.components
 
+import com.curbspot.app.domain.model.StreetSide
+import com.curbspot.app.domain.model.ParkedPlace
+import androidx.compose.runtime.produceState
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -36,6 +39,20 @@ import kotlinx.coroutines.flow.map
 
 /** Provided at the root; null leaves the maps without arrows. */
 val LocalTrafficDirections = staticCompositionLocalOf<TrafficDirectionRepository?> { null }
+
+/**
+ * Where to draw a parked vehicle. The saved position and estimated heading are used until the
+ * street's line arrives, and wherever there is none. Only the picture moves, never what is saved.
+ */
+@Composable
+fun rememberParkedPlace(point: GeoPoint, estimate: Double?, side: StreetSide?): Pair<GeoPoint, Double?> {
+    val traffic = LocalTrafficDirections.current
+    val place by produceState<ParkedPlace?>(null, traffic, point, estimate, side) {
+        value = null
+        if (traffic != null && estimate != null) value = traffic.parkedPlace(point, estimate, side)
+    }
+    return (place?.point ?: point) to (place?.heading ?: estimate)
+}
 
 /** Faint arrows along one-way streets, shown once the map is zoomed in to street level. */
 @Composable

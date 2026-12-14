@@ -61,8 +61,12 @@ class SessionManagerTest {
     private class Scheduler : ReminderScheduler {
         var expiry: Instant? = null
         override fun scheduleExpiry(sessionId: Long, at: Instant) { expiry = at }
-        override fun scheduleCleaning(sessionId: Long, at: Instant, cleaningStart: Instant) = Unit
-        override fun cancel(sessionId: Long) { expiry = null }
+        var moveBy: Instant? = null
+        override fun scheduleCleaning(sessionId: Long, at: Instant, cleaningStart: Instant) { moveBy = cleaningStart }
+        override fun cancel(sessionId: Long) {
+            expiry = null
+            moveBy = null
+        }
     }
 
     private class Notifier : SessionNotifier {
@@ -110,6 +114,15 @@ class SessionManagerTest {
         startedAt = now, expectedEndAt = now.plusSeconds(3600), endedAt = null, costCents = 0,
         cleaningWindows = emptyList(),
     )
+
+    @Test fun `a temporary sign is warned about even after a later warning`() = runBlocking {
+        val later = now.plusSeconds(7200)
+        manager.start(draft.copy(cleaningNotifiedFor = later))
+        manager.setTemporarySign(now.plusSeconds(1800))
+        assertEquals(now.plusSeconds(1800), scheduler.moveBy)
+        manager.setTemporarySign(null)
+        assertNull(scheduler.moveBy)
+    }
 
     @Test fun `only one session can be active`() = runBlocking {
         assertNotNull(manager.start(draft))

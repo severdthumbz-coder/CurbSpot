@@ -1,5 +1,9 @@
 package com.curbspot.app.ui.parkhere
 
+import com.curbspot.app.ui.components.TemporarySign
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import com.curbspot.app.ui.components.rememberParkedPlace
 import com.curbspot.app.domain.logic.Geo
 import com.curbspot.app.domain.logic.ReminderPlanner
 import com.curbspot.app.domain.logic.MoveReason
@@ -50,7 +54,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.curbspot.app.domain.logic.CurbSchedule
 import com.curbspot.app.domain.logic.Money
-import com.curbspot.app.domain.logic.ShareMessage
 import com.curbspot.app.domain.model.ParkingSession
 import com.curbspot.app.ui.components.CURB_ZOOM
 import com.curbspot.app.ui.components.Loading
@@ -139,7 +142,8 @@ private fun StartForm(form: ParkForm, viewModel: ParkHereViewModel, onFindSpot: 
                 }
             }
             form.side?.let {
-                val heading = VehicleFacing.heading(it, form.segmentId, form.facingReversed)
+                val estimate = VehicleFacing.heading(it, form.segmentId, form.facingReversed)
+                val heading = form.carLocation?.let { car -> rememberParkedPlace(car, estimate, it).second } ?: estimate
                 val basis = if (form.oneWay) "from one-way street data" else "assuming two-way traffic"
                 Text("Vehicle shown facing ${VehicleFacing.compass(heading)}, $basis.")
                 OutlinedButton(onClick = { viewModel.turnAround() }) { Text("Turn it around") }
@@ -182,7 +186,10 @@ private fun StartForm(form: ParkForm, viewModel: ParkHereViewModel, onFindSpot: 
             FilledTonalIconButton(onClick = { viewModel.setDuration(form.durationMinutes - 15) }) {
                 Icon(Icons.Default.Remove, contentDescription = "15 minutes less")
             }
-            Text(formatMinutes(form.durationMinutes), style = MaterialTheme.typography.headlineSmall)
+            Text(
+                if (form.beforeLimit) "Before the limit" else formatMinutes(form.durationMinutes),
+                style = MaterialTheme.typography.headlineSmall,
+            )
             FilledTonalIconButton(onClick = { viewModel.setDuration(form.durationMinutes + 15) }) {
                 Icon(Icons.Default.Add, contentDescription = "15 minutes more")
             }
@@ -190,7 +197,7 @@ private fun StartForm(form: ParkForm, viewModel: ParkHereViewModel, onFindSpot: 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(30, 60, 120, 240, 480).forEach { minutes ->
                 FilterChip(
-                    selected = form.durationMinutes == minutes,
+                    selected = !form.beforeLimit && form.durationMinutes == minutes,
                     onClick = { viewModel.setDuration(minutes) },
                     label = { Text(formatMinutes(minutes)) },
                 )
@@ -198,7 +205,7 @@ private fun StartForm(form: ParkForm, viewModel: ParkHereViewModel, onFindSpot: 
         }
     }
     form.maxStayMinutes?.let {
-        if (form.durationMinutes > it) WarningCard("The maximum stay here is ${formatMinutes(it)}.")
+        if (!form.beforeLimit && form.durationMinutes > it) WarningCard("The maximum stay here is ${formatMinutes(it)}.")
     }
 
     OutlinedTextField(
@@ -238,6 +245,7 @@ private fun StartForm(form: ParkForm, viewModel: ParkHereViewModel, onFindSpot: 
                 target = car,
                 carLocation = car,
                 carHeading = form.side?.let { VehicleFacing.heading(it, form.segmentId, form.facingReversed) },
+                carSide = form.side,
                 interactive = false,
                 zoom = CURB_ZOOM,
                 modifier = Modifier.fillMaxWidth().height(200.dp),
@@ -284,6 +292,7 @@ private fun StartForm(form: ParkForm, viewModel: ParkHereViewModel, onFindSpot: 
 @Composable
 private fun ActiveSession(session: ParkingSession, viewModel: ParkHereViewModel) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val (permissions, refresh) = rememberPermissionStatus()
     val zone = ZoneId.of(session.timeZoneId)
     val now by produceState(viewModel.now(), session.id) {
@@ -310,7 +319,7 @@ private fun ActiveSession(session: ParkingSession, viewModel: ParkHereViewModel)
             if (left.isNegative) "Overdue by ${clockText(left.negated())}" else "${clockText(left)} remaining",
             color = if (left.isNegative) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
         )
-        Text("Expected until ${formatDateTime(session.expectedEndAt, zone)}")
+        Text("Expected by ${formatDateTime(session.expectedEndAt, zone)}")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(15, 30, 60).forEach {
                 OutlinedButton(onClick = { viewModel.extend(it) }) { Text("+${formatMinutes(it)}") }
@@ -326,6 +335,9 @@ private fun ActiveSession(session: ParkingSession, viewModel: ParkHereViewModel)
         val time = formatDateTime(move.at, zone)
         WarningCard(
             when {
+                move.reason == MoveReason.TEMPORARY && move.at > now -> "Temporary sign: move by $time."
+                move.reason == MoveReason.TEMPORARY ->
+                    "The temporary sign you noted has applied since $time. Move your car."
                 !session.signsRead && move.at <= now -> "Scheduled street cleaning is in effect on your side now."
                 !session.signsRead -> "Move before $time for street cleaning."
                 move.at > now && move.reason == MoveReason.TIME_LIMIT ->
@@ -337,6 +349,24 @@ private fun ActiveSession(session: ParkingSession, viewModel: ParkHereViewModel)
         )
     } else if (session.signsRead) {
         Text("The signs read on your side set no time to move by.")
+    }
+    if (session.signsRead || move?.reason == MoveReason.TEMPORARY) {
+        MoveByRules.leaveBy(move, now)?.takeIf { it != session.expectedEndAt }?.let { leave ->
+            OutlinedButton(onClick = { viewModel.leaveBy(leave) }) {
+                Text("Expect to leave by ${formatDateTime(leave, zone)} (10 min early)")
+            }
+        }
+    }
+
+    Section("Temporary sign (optional)") {
+        TemporarySign(
+            session,
+            now = now,
+            // Said only when a posted rule, not this sign, is what ends the stay.
+            postedSooner = move?.takeIf { it.reason != MoveReason.TEMPORARY }?.at,
+            onTime = viewModel::setTemporarySign,
+            onPhoto = { viewModel.saveTemporarySignPhoto(session.id, it) },
+        )
     }
 
     NotificationPermissionCard(permissions, refresh)
@@ -372,16 +402,19 @@ private fun ActiveSession(session: ParkingSession, viewModel: ParkHereViewModel)
             target = session.location,
             carLocation = session.location,
             carHeading = session.heading,
+            carSide = session.side,
             interactive = false,
             zoom = CURB_ZOOM,
             modifier = Modifier.fillMaxWidth().height(200.dp),
         )
-        session.heading?.let {
+        rememberParkedPlace(session.location, session.heading, session.side).second?.let {
             Text("Facing ${VehicleFacing.compass(it)}")
             OutlinedButton(onClick = { viewModel.turnAround(session) }) { Text("Turn it around") }
         }
         Button(onClick = { openInMaps(context, session.location, "My car") }) { Text("Navigate to my car") }
-        OutlinedButton(onClick = { shareText(context, ShareMessage.parked(session), session.photoPath) }) { Text("Share location") }
+        OutlinedButton(
+            onClick = { scope.launch { shareText(context, viewModel.shareMessage(session), session.photoPath) } },
+        ) { Text("Share location") }
     }
 
     Button(onClick = { confirmEnd = true }, modifier = Modifier.fillMaxWidth()) { Text("End parking") }
@@ -433,7 +466,14 @@ private fun MoveByPreview(form: ParkForm, viewModel: ParkHereViewModel) {
                 "Legal until ${formatDateTime(move.at, zone)} (${move.reason.label})",
                 style = MaterialTheme.typography.titleMedium,
             )
-            if (now.plus(Duration.ofMinutes(form.durationMinutes.toLong())) > move.at) {
+            MoveByRules.leaveBy(move, now)?.let { leave ->
+                FilterChip(
+                    selected = form.beforeLimit,
+                    onClick = { viewModel.setBeforeLimit(!form.beforeLimit) },
+                    label = { Text("Expect to leave by ${formatDateTime(leave, zone)} (10 min early)") },
+                )
+            }
+            if (!form.beforeLimit && now.plus(Duration.ofMinutes(form.durationMinutes.toLong())) > move.at) {
                 WarningCard("Your expected parking time runs past that.")
             }
         }

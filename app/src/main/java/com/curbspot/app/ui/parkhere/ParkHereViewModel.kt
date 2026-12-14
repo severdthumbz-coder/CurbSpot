@@ -1,5 +1,6 @@
 package com.curbspot.app.ui.parkhere
 
+import com.curbspot.app.domain.logic.ShareMessage
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.delay
@@ -59,6 +60,10 @@ data class ParkForm(
     val sidesVerified: Boolean = true,
     val maxStayMinutes: Int? = null,
     val durationMinutes: Int = 60,
+    /** The driver set the duration rather than leaving the default. */
+    val durationChosen: Boolean = false,
+    /** Aim to leave a little before the legal limit instead of after a set duration. */
+    val beforeLimit: Boolean = false,
     val cost: String = "",
     val spotLocation: GeoPoint? = null,
     val fix: LocationFix? = null,
@@ -164,7 +169,7 @@ class ParkHereViewModel @Inject constructor(
                 } else {
                     it.copy(fromPin = false, segmentId = null, sides = emptyList(), side = null,
                         rules = emptyList(), maxStayMinutes = null, rulesArePosted = false, oneWay = false,
-                        curb = emptyList(), hydrants = null)
+                        curb = emptyList(), hydrants = null, beforeLimit = false)
                 }
             }
             return
@@ -186,6 +191,7 @@ class ParkHereViewModel @Inject constructor(
                 rules = if (segment.rulesArePosted) segment.alternateSide else emptyList(),
                 rulesArePosted = segment.rulesArePosted,
                 curb = segment.curb,
+                beforeLimit = false,
                 hydrants = segment.hydrants,
                 maxStayMinutes = segment.curb.mapNotNull { it.meterHours }.minOrNull()?.times(60),
                 facingReversed = if (side == null) false else form.facingReversed,
@@ -301,7 +307,8 @@ class ParkHereViewModel @Inject constructor(
     }
 
     fun setAddress(value: String) = _form.update { it.copy(address = value, addressIsAuto = false) }
-    fun setSide(side: StreetSide) = _form.update { it.copy(side = side, error = null) }
+    fun setSide(side: StreetSide) =
+        _form.update { it.copy(side = side, beforeLimit = false, error = null) }
     fun setCost(value: String) = _form.update { it.copy(cost = value, error = null) }
     fun setUseSpotLocation(use: Boolean) = _form.update { it.copy(useSpotChoice = use, adjusted = null) }
     fun turnAround() =
@@ -311,7 +318,15 @@ class ParkHereViewModel @Inject constructor(
     }
     fun setNote(value: String) = _form.update { it.copy(note = value) }
     fun setDuration(minutes: Int) =
-        _form.update { it.copy(durationMinutes = minutes.coerceIn(MIN_MINUTES, MAX_MINUTES)) }
+        _form.update {
+            it.copy(
+                durationMinutes = minutes.coerceIn(MIN_MINUTES, MAX_MINUTES),
+                durationChosen = true,
+                beforeLimit = false,
+            )
+        }
+
+    fun setBeforeLimit(on: Boolean) = _form.update { it.copy(beforeLimit = on) }
 
     fun start() {
         val form = _form.value
@@ -331,6 +346,13 @@ class ParkHereViewModel @Inject constructor(
         val now: Instant = clock.instant()
         val terms = MoveByRules.terms(form.curb, form.side)
         viewModelScope.launch {
+            val leaveBy = if (form.beforeLimit && terms != null) {
+                val suspended = streets.suspendedDates(form.cityId)
+                val zone = ZoneId.of(form.timeZoneId)
+                MoveByRules.leaveBy(MoveByRules.next(terms, now, now, zone, suspended), now)
+            } else {
+                null
+            }
             val id = manager.start(
                 ParkingSession(
                     segmentId = form.segmentId,
@@ -343,7 +365,8 @@ class ParkHereViewModel @Inject constructor(
                     parkingZoneId = form.zoneId,
                     timeZoneId = form.timeZoneId,
                     startedAt = now,
-                    expectedEndAt = now.plus(Duration.ofMinutes(form.durationMinutes.toLong())),
+                    expectedEndAt = leaveBy ?: now.plus(Duration.ofMinutes(form.durationMinutes.toLong())),
+                    timeChosen = form.durationChosen || leaveBy != null,
                     endedAt = null,
                     costCents = cents,
                     note = form.note.trim(),
@@ -365,6 +388,18 @@ class ParkHereViewModel @Inject constructor(
                 _form.update { it.copy(cost = "") }
             }
         }
+    }
+
+    fun leaveBy(time: Instant) {
+        viewModelScope.launch { manager.leaveBy(time) }
+    }
+
+    fun setTemporarySign(time: Instant?) {
+        viewModelScope.launch { manager.setTemporarySign(time) }
+    }
+
+    fun saveTemporarySignPhoto(sessionId: Long, path: String) {
+        viewModelScope.launch { manager.setTemporarySignPhoto(sessionId, path) }
     }
 
     fun extend(minutes: Int) {
@@ -394,6 +429,9 @@ class ParkHereViewModel @Inject constructor(
     fun now(): Instant = clock.instant()
 
     suspend fun suspendedDates(cityId: String): Set<LocalDate> = streets.suspendedDates(cityId)
+
+    suspend fun shareMessage(session: ParkingSession): String =
+        ShareMessage.parked(session, clock.instant(), streets.suspendedDates(session.cityId))
 
     companion object {
         const val MIN_MINUTES = 15

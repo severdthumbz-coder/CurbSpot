@@ -387,7 +387,7 @@ class DomainTest {
         assertEquals(
             "My car is parked at West 72nd Street (north side)\n" +
                 "https://www.google.com/maps/search/?api=1&query=40.777600,-73.979000\n" +
-                "Parked Sun, Dec 13, 6:00 PM\nExpected until Sun, Dec 13, 7:00 PM\nNote: by the bank",
+                "Parked Sun, Dec 13, 6:00 PM\nExpected by Sun, Dec 13, 7:00 PM\nNote: by the bank",
             ShareMessage.parked(session),
         )
         val ended = ShareMessage.parked(session.copy(endedAt = start.plusSeconds(60), note = ""))

@@ -82,6 +82,9 @@ private fun SessionEntity.toModel() = ParkingSession(
     banWindows = MoveByRules.decode(curbTerms).first,
     timeLimits = MoveByRules.decode(curbTerms).second,
     signsRead = curbTerms.isNotEmpty(),
+    timeChosen = timeChosen,
+    tempMoveBy = tempMoveBy?.let(Instant::ofEpochMilli),
+    tempSignPhoto = tempSignPhoto,
 )
 
 private fun ParkingSession.toEntity() = SessionEntity(
@@ -106,6 +109,9 @@ private fun ParkingSession.toEntity() = SessionEntity(
     photoPath = photoPath,
     facingReversed = facingReversed,
     curbTerms = if (signsRead) MoveByRules.encode(banWindows, timeLimits) else "",
+    timeChosen = timeChosen,
+    tempMoveBy = tempMoveBy?.toEpochMilli(),
+    tempSignPhoto = tempSignPhoto,
 )
 
 private fun FavoriteEntity.toModel() = Favorite(
