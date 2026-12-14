@@ -49,6 +49,14 @@ class MainViewModel @Inject constructor(
     val vehicleType = settings.settings.map { it.vehicleType }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** Null until the setting has been read, so that the tour never flashes up. */
+    val tourSeen = settings.settings.map { it.tourSeen }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun finishTour() {
+        viewModelScope.launch { settings.setTourSeen(true) }
+    }
+
     /** Permissions may have changed while we were away, so rebuild alarms and geofences. */
     fun onResume() {
         viewModelScope.launch {
@@ -77,12 +85,18 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.NIGHT -> true
             }
             val vehicle by viewModel.vehicleType.collectAsStateWithLifecycle()
+            val tourSeen by viewModel.tourSeen.collectAsStateWithLifecycle()
             CurbSpotTheme(dark) {
                 CompositionLocalProvider(
                     LocalVehicleType provides vehicle,
                     LocalTrafficDirections provides traffic,
                 ) {
-                    AppRoot(pendingRoute = pendingRoute, onRouteHandled = { pendingRoute = null })
+                    AppRoot(
+                        pendingRoute = pendingRoute,
+                        onRouteHandled = { pendingRoute = null },
+                        showTour = tourSeen == false,
+                        onTourDone = viewModel::finishTour,
+                    )
                 }
             }
         }

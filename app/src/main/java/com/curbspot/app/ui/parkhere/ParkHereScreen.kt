@@ -123,6 +123,7 @@ private fun StartForm(form: ParkForm, viewModel: ParkHereViewModel, onFindSpot: 
 
     if (form.sides.isNotEmpty()) {
         Section("Which side did you park on?") {
+            if (form.fromPin) Text("Block found from your pin: ${form.blockStreet}.")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 form.sides.forEach { side ->
                     FilterChip(
@@ -140,15 +141,27 @@ private fun StartForm(form: ParkForm, viewModel: ParkHereViewModel, onFindSpot: 
             }
             if (!form.sidesVerified) UnverifiedSidesNote()
             val windows = CurbSchedule.windowsFor(form.rules, form.side)
-            if (windows.isEmpty()) {
-                Text("No cleaning rule on file for this side.")
-            } else {
-                windows.forEach { Text("Move for cleaning: ${CurbSchedule.describe(it)}") }
+            when {
+                form.side == null -> Text("Tap the side your car is on.")
+                form.fromPin && !form.rulesArePosted ->
+                    Text("No posted-sign data for this block, so there are no cleaning reminders.")
+                windows.isEmpty() -> Text("No cleaning rule on file for this side.")
+                else -> windows.forEach { Text("Move for cleaning: ${CurbSchedule.describe(it)}") }
+            }
+            if (form.fromPin) {
+                if (form.rulesArePosted) Text("Times come from NYC sign data. Check the posted signs.")
+                Text("If the car is drawn on the wrong side of the street, use Adjust pin.")
             }
         }
     } else {
         Section("No street rules linked") {
-            Text("Street-cleaning reminders need a spot chosen from search.")
+            Text(
+                if (form.findingBlock) {
+                    "Finding the block from your pin..."
+                } else {
+                    "The block couldn't be found from your pin. Choose a spot from search for reminders."
+                },
+            )
             OutlinedButton(onClick = onFindSpot) { Text("Find a spot") }
         }
     }
@@ -254,7 +267,7 @@ private fun StartForm(form: ParkForm, viewModel: ParkHereViewModel, onFindSpot: 
 
     ExactAlarmCard(permissions)
     form.error?.let { WarningCard(it) }
-    Button(onClick = startAfterPermission, enabled = !form.locating || form.adjusted != null, modifier = Modifier.fillMaxWidth()) {
+    Button(onClick = startAfterPermission, enabled = !form.findingBlock && (!form.locating || form.adjusted != null), modifier = Modifier.fillMaxWidth()) {
         Text("Start parking")
     }
 }
@@ -354,7 +367,7 @@ private fun ActiveSession(session: ParkingSession, viewModel: ParkHereViewModel)
             OutlinedButton(onClick = { viewModel.turnAround(session) }) { Text("Turn it around") }
         }
         Button(onClick = { openInMaps(context, session.location, "My car") }) { Text("Navigate to my car") }
-        OutlinedButton(onClick = { shareText(context, ShareMessage.parked(session)) }) { Text("Share location") }
+        OutlinedButton(onClick = { shareText(context, ShareMessage.parked(session), session.photoPath) }) { Text("Share location") }
     }
 
     Button(onClick = { confirmEnd = true }, modifier = Modifier.fillMaxWidth()) { Text("End parking") }

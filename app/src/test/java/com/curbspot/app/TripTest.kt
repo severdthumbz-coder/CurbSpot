@@ -123,6 +123,7 @@ class TripTest {
             override suspend fun describe(point: GeoPoint): String? = null
             override suspend fun streetAt(point: GeoPoint, city: City): Place? = null
         },
+        NoTraffic,
         clock,
     )
 

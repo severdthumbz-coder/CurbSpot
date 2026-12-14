@@ -1,6 +1,7 @@
 package com.curbspot.app.ui.components
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -33,8 +34,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.curbspot.app.domain.logic.AvailabilityEstimator
 import com.curbspot.app.domain.model.GeoPoint
+import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -81,11 +84,23 @@ fun openInMaps(context: Context, point: GeoPoint, label: String) {
     Toast.makeText(context, "No map app is installed", Toast.LENGTH_LONG).show()
 }
 
-/** Offers [text] to whichever apps can send it: messages, WhatsApp, email and so on. */
-fun shareText(context: Context, text: String) {
+/**
+ * Offers [text], and the parking photo if there is one, to whichever apps can send them: messages,
+ * WhatsApp, email and so on.
+ */
+fun shareText(context: Context, text: String, photoPath: String? = null) {
     val send = Intent(Intent.ACTION_SEND)
         .setType("text/plain")
         .putExtra(Intent.EXTRA_TEXT, text)
+    val photo = photoPath?.let(::File)?.takeIf { it.isFile && it.length() > 0 }
+    if (photo != null) {
+        // The photo is in private storage, so the receiving app is lent read access to this file only.
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.photos", photo)
+        send.setType("image/jpeg")
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = ClipData.newRawUri(null, uri)
+    }
     context.startActivity(Intent.createChooser(send, "Share parking spot"))
 }
 

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,6 +48,11 @@ class SettingsViewModel @Inject constructor(
 
     val settings = repository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
+
+    /** The tour shows whenever it is marked unseen. */
+    fun replayTour() {
+        viewModelScope.launch { repository.setTourSeen(false) }
+    }
 
     fun setTheme(mode: ThemeMode) {
         viewModelScope.launch { repository.setThemeMode(mode) }
@@ -125,10 +131,14 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewMo
             NotificationPermissionCard(permissions, refresh)
             if (settings.nearbyAlertsEnabled) NearbyAlertPermissionCard(permissions, refresh)
             ExactAlarmCard(permissions)
+            Section("Guided tour") {
+                OutlinedButton(onClick = viewModel::replayTour) { Text("Take the tour") }
+            }
             Section("About the data") {
                 Text(
-                    "Availability, curb rules, construction, road attributes and zone IDs are simulated in " +
-                        "this build. Address lookup and your location come from the device.",
+                    "Real: New York curb rules from posted-sign data where a block is matched, New York " +
+                        "one-way streets and Los Angeles meter sensors. Simulated: how full a curb is, other " +
+                        "rules, construction, road details and zone IDs. Follow posted signs.",
                 )
             }
             Section("App version") {

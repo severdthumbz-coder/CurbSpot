@@ -69,6 +69,7 @@ class DataStoreSettingsRepository @Inject constructor(
         val carAddress = stringPreferencesKey("car_bt_address")
         val carName = stringPreferencesKey("car_bt_name")
         val vehicleType = stringPreferencesKey("vehicle_type")
+        val tourSeen = booleanPreferencesKey("tour_seen")
     }
 
     override val settings: Flow<AppSettings> = context.settingsStore.data
@@ -86,6 +87,7 @@ class DataStoreSettingsRepository @Inject constructor(
             carDeviceAddress = p[Keys.carAddress],
             carDeviceName = p[Keys.carName],
             vehicleType = VehicleType.entries.firstOrNull { it.name == p[Keys.vehicleType] },
+            tourSeen = p[Keys.tourSeen] ?: defaults.tourSeen,
         )
     }
 
@@ -94,6 +96,8 @@ class DataStoreSettingsRepository @Inject constructor(
     private suspend fun write(change: (MutablePreferences) -> Unit) {
         context.settingsStore.edit { change(it) }
     }
+
+    override suspend fun setTourSeen(seen: Boolean) = write { it[Keys.tourSeen] = seen }
 
     override suspend fun setThemeMode(mode: ThemeMode) = write { it[Keys.theme] = mode.name }
 

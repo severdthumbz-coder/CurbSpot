@@ -299,7 +299,7 @@ private fun SessionDialog(
                 OutlinedButton(onClick = { openInMaps(context, session.location, session.address) }) {
                     Text("Open in Maps")
                 }
-                OutlinedButton(onClick = { shareText(context, ShareMessage.parked(session)) }) {
+                OutlinedButton(onClick = { shareText(context, ShareMessage.parked(session), session.photoPath) }) {
                     Text("Share location")
                 }
                 NoteAndPhoto(session, onSaveNote, onPhoto)

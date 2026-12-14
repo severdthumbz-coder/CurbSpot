@@ -168,6 +168,9 @@ class NycSignsTest {
         assertNull(NycCurb.read(rows, "West 74th Street", curbPoint))
         assertNull(NycCurb.read(rows, "West 73rd Street", GeoPoint(40.7700, -73.9700)))
         assertNotNull(NycCurb.read(rows, "W 73rd St", curbPoint))
+        // The data spells some names with a space the phone leaves out.
+        val spaced = rows.map { it.copy(onStreet = "DE KALB AVENUE") }
+        assertNotNull(NycCurb.read(spaced, "Dekalb Ave", curbPoint))
     }
 
     private fun segment(): StreetSegment {

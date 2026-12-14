@@ -24,6 +24,9 @@ interface StreetRepository {
     fun cities(): List<City>
     fun city(cityId: String): City
 
+    /** The block the car is on, or null when the street there can't be identified. */
+    suspend fun blockAt(cityId: String, point: GeoPoint): StreetReport?
+
     /** The block at a destination plus the blocks around it. The destination's block is first. */
     suspend fun search(
         cityId: String,
@@ -75,6 +78,7 @@ interface SettingsRepository {
     suspend fun setNearbyAlerts(enabled: Boolean)
     suspend fun setCarDevice(address: String?, name: String?)
     suspend fun setVehicleType(type: VehicleType?)
+    suspend fun setTourSeen(seen: Boolean)
 }
 
 interface SavedPlacesRepository {

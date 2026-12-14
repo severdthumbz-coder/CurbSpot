@@ -73,6 +73,7 @@ class SessionManagerTest {
     }
 
     private object Settings : SettingsRepository {
+        override suspend fun setTourSeen(seen: Boolean) = Unit
         override val settings = MutableStateFlow(AppSettings())
         override suspend fun current() = settings.value
         override suspend fun setThemeMode(mode: ThemeMode) = Unit
@@ -84,6 +85,7 @@ class SessionManagerTest {
     }
 
     private object Streets : StreetRepository {
+        override suspend fun blockAt(cityId: String, point: GeoPoint) = null
         override fun cities(): List<City> = emptyList()
         override fun city(cityId: String) = City(cityId, "New York", GeoPoint(40.0, -74.0), "America/New_York")
         override suspend fun search(cityId: String, destination: GeoPoint, streetName: String?, streetBearing: Double?) =

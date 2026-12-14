@@ -20,6 +20,14 @@ enum class StreetSide(val label: String, private val rightHeading: String, priva
     EAST("East side", "north", "south"),
     WEST("West side", "south", "north");
 
+    val opposite: StreetSide
+        get() = when (this) {
+            NORTH -> SOUTH
+            SOUTH -> NORTH
+            EAST -> WEST
+            WEST -> EAST
+        }
+
     val drivingHint: String get() = "On your right heading $rightHeading, on your left heading $leftHeading"
 }
 
@@ -202,4 +210,6 @@ data class AppSettings(
     val carDeviceName: String? = null,
     /** Null keeps the plain map marker. */
     val vehicleType: VehicleType? = null,
+    /** False until the guided tour has been finished or skipped. */
+    val tourSeen: Boolean = false,
 )

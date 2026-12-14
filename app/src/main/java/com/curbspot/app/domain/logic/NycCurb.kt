@@ -46,9 +46,10 @@ object NycCurb {
     private const val END_FEET = 20
 
     fun read(rows: List<SignRow>, streetName: String, location: GeoPoint): PostedCurb? {
-        val wanted = streetKey(streetName)
+        // Spaces are dropped because the data spells some names both ways, such as "De Kalb".
+        val wanted = streetKey(streetName).replace(" ", "")
         val here = statePlane(location)
-        val block = rows.filter { streetKey(it.onStreet) == wanted }
+        val block = rows.filter { streetKey(it.onStreet).replace(" ", "") == wanted }
             .groupBy { setOf(it.fromStreet, it.toStreet) }
             .values
             .mapNotNull { group -> distanceTo(group, here)?.let { it to group } }

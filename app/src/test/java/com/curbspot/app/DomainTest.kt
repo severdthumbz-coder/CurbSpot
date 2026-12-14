@@ -10,6 +10,7 @@ import com.curbspot.app.domain.logic.VehicleFacing
 import com.curbspot.app.domain.model.City
 import com.curbspot.app.domain.model.Place
 import com.curbspot.app.domain.repository.GeocodingRepository
+import com.curbspot.app.domain.repository.TrafficDirectionRepository
 import com.curbspot.app.data.repository.StreetRepositoryImpl
 import com.curbspot.app.data.source.mock.MockCurbRulesSource
 import com.curbspot.app.data.source.mock.MockGeometrySource
@@ -287,7 +288,7 @@ class DomainTest {
     @Test fun `mock repository is deterministic and internally consistent`() = runBlocking {
         val repository = StreetRepositoryImpl(
             MockGeometrySource(), MockOccupancySource(), MockCurbRulesSource(), MockStreetWorksSource(),
-            MockRoadAttributesSource(), geocoder("Pulaski Street"), Clock.fixed(at(3, 2, 9), ZoneOffset.UTC),
+            MockRoadAttributesSource(), geocoder("Pulaski Street"), NoTraffic, Clock.fixed(at(3, 2, 9), ZoneOffset.UTC),
         )
         for (city in repository.cities()) {
             val reports = repository.search(city.id, city.center, "Test | Street")
@@ -312,8 +313,25 @@ class DomainTest {
 
     private fun repository(street: String?) = StreetRepositoryImpl(
         MockGeometrySource(), MockOccupancySource(), MockCurbRulesSource(), MockStreetWorksSource(),
-        MockRoadAttributesSource(), geocoder(street), Clock.fixed(at(3, 2, 9), ZoneOffset.UTC),
+        MockRoadAttributesSource(), geocoder(street), NoTraffic, Clock.fixed(at(3, 2, 9), ZoneOffset.UTC),
     )
+
+    @Test fun `the block under the car is found only where the street is known`() = runBlocking {
+        val point = GeoPoint(40.6920, -73.9420)
+        val located = object : GeocodingRepository {
+            override suspend fun find(query: String, city: City): Place? = null
+            override suspend fun describe(point: GeoPoint): String? = null
+            override suspend fun streetAt(point: GeoPoint, city: City) = Place("x", point, "Dekalb Avenue", 80.0)
+        }
+        val repository = StreetRepositoryImpl(
+            MockGeometrySource(), MockOccupancySource(), MockCurbRulesSource(), MockStreetWorksSource(),
+            MockRoadAttributesSource(), located, NoTraffic, Clock.fixed(at(3, 2, 9), ZoneOffset.UTC),
+        )
+        val block = repository.blockAt("nyc", point)!!.segment
+        assertEquals("Dekalb Avenue", block.streetName)
+        assertEquals(listOf(StreetSide.NORTH, StreetSide.SOUTH), block.sides.map { it.side })
+        assertNull(repository(null).blockAt("nyc", point))
+    }
 
     @Test fun `browsing names the real street, never a placeholder`() = runBlocking {
         val point = GeoPoint(40.6950, -73.9420)
@@ -398,4 +416,10 @@ class DomainTest {
         assertNull(TrafficArrows.travelHeadingNear(middle, 0.0, listOf(street)))
         assertNull(TrafficArrows.travelHeadingNear(GeoPoint(40.79, -73.98), 270.0, listOf(street)))
     }
+}
+
+/** No street data, as outside New York or offline. */
+internal object NoTraffic : TrafficDirectionRepository {
+    override suspend fun oneWayStreets(center: GeoPoint, radiusMeters: Int): List<OneWayStreet> = emptyList()
+    override suspend fun curbPoint(point: GeoPoint, axis: Double?): GeoPoint? = null
 }

@@ -19,6 +19,7 @@ import com.curbspot.app.domain.model.AlternateSideRule
 import com.curbspot.app.domain.model.GeoPoint
 import com.curbspot.app.domain.model.LocationFix
 import com.curbspot.app.domain.model.ParkingSession
+import com.curbspot.app.domain.model.StreetReport
 import com.curbspot.app.domain.model.StreetSide
 import com.curbspot.app.domain.repository.GeocodingRepository
 import com.curbspot.app.domain.repository.LocationRepository
@@ -71,6 +72,11 @@ data class ParkForm(
     /** The driver turned the vehicle, so street data no longer overrides it. */
     val turnedByDriver: Boolean = false,
     val error: String? = null,
+    /** The block was found from the car's position, not chosen from search. */
+    val fromPin: Boolean = false,
+    val findingBlock: Boolean = false,
+    val blockStreet: String = "",
+    val rulesArePosted: Boolean = false,
 ) {
     /** What will be saved as the car's position. */
     val carLocation: GeoPoint?
@@ -122,6 +128,62 @@ class ParkHereViewModel @Inject constructor(
     init {
         viewModelScope.launch { prefill() }
         viewModelScope.launch { followTraffic() }
+        viewModelScope.launch { followPin() }
+    }
+
+    /** With no spot chosen from search, finds the block the car is on so a side can be picked. */
+    private suspend fun followPin() {
+        _form.map { Triple(it.loading, it.locating, it.carLocation) }
+            .distinctUntilChanged()
+            .collectLatest { (loading, locating, point) ->
+                if (loading || locating || point == null) return@collectLatest
+                val before = _form.value
+                if (before.segmentId != null && !before.fromPin) return@collectLatest
+                delay(300)
+                _form.update { it.copy(findingBlock = true) }
+                try {
+                    linkBlock(streets.blockAt(before.cityId, point))
+                } finally {
+                    _form.update { it.copy(findingBlock = false) }
+                }
+            }
+    }
+
+    private fun linkBlock(report: StreetReport?) {
+        val segment = report?.segment
+        if (segment == null) {
+            // Better no block than the one the pin has just left.
+            _form.update {
+                if (!it.fromPin) {
+                    it
+                } else {
+                    it.copy(fromPin = false, segmentId = null, sides = emptyList(), side = null,
+                        rules = emptyList(), maxStayMinutes = null, rulesArePosted = false, oneWay = false)
+                }
+            }
+            return
+        }
+        // Sign data can lack one curb altogether, but the car may still be on it.
+        val found = segment.sides.map { it.side }
+        val sides = (found + found.map { it.opposite }).distinct().sorted()
+        _form.update { form ->
+            val sameStreet = form.blockStreet == segment.streetName
+            val side = form.side?.takeIf { sameStreet && it in sides }
+            form.copy(
+                fromPin = true,
+                blockStreet = segment.streetName,
+                segmentId = segment.id,
+                sides = sides,
+                side = side,
+                sidesVerified = segment.sidesVerified,
+                // Made-up rules would set reminders for cleaning that may not exist.
+                rules = if (segment.rulesArePosted) segment.alternateSide else emptyList(),
+                rulesArePosted = segment.rulesArePosted,
+                maxStayMinutes = segment.curb.mapNotNull { it.meterHours }.minOrNull()?.times(60),
+                facingReversed = if (side == null) false else form.facingReversed,
+                turnedByDriver = side != null && form.turnedByDriver,
+            )
+        }
     }
 
     /** On a one-way street, faces the vehicle the way the traffic goes. */
@@ -228,7 +290,7 @@ class ParkHereViewModel @Inject constructor(
     }
 
     fun setAddress(value: String) = _form.update { it.copy(address = value, addressIsAuto = false) }
-    fun setSide(side: StreetSide) = _form.update { it.copy(side = side) }
+    fun setSide(side: StreetSide) = _form.update { it.copy(side = side, error = null) }
     fun setCost(value: String) = _form.update { it.copy(cost = value, error = null) }
     fun setUseSpotLocation(use: Boolean) = _form.update { it.copy(useSpotChoice = use, adjusted = null) }
     fun turnAround() =
@@ -248,6 +310,7 @@ class ParkHereViewModel @Inject constructor(
             cents == null -> "Enter the cost like 4.50"
             point == null -> "Waiting for your location. Allow location access and try again."
             form.address.isBlank() -> "Enter an address or a note about where you are"
+            form.fromPin && form.side == null -> "Choose which side of the street you parked on"
             else -> null
         }
         if (error != null || cents == null || point == null) {

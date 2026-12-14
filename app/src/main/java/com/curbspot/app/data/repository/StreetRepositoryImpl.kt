@@ -14,6 +14,7 @@ import com.curbspot.app.domain.model.StreetReport
 import com.curbspot.app.domain.model.StreetSegment
 import com.curbspot.app.domain.repository.GeocodingRepository
 import com.curbspot.app.domain.repository.StreetRepository
+import com.curbspot.app.domain.repository.TrafficDirectionRepository
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
@@ -32,6 +33,7 @@ class StreetRepositoryImpl @Inject constructor(
     private val works: StreetWorksSource,
     private val road: RoadAttributesSource,
     private val geocoding: GeocodingRepository,
+    private val traffic: TrafficDirectionRepository,
     private val clock: Clock,
 ) : StreetRepository {
 
@@ -47,6 +49,15 @@ class StreetRepositoryImpl @Inject constructor(
         streetBearing: Double?,
     ): List<StreetReport> =
         geometry.blocksAround(cityId, destination, streetName, streetBearing).map { report(it) }
+
+    override suspend fun blockAt(cityId: String, point: GeoPoint): StreetReport? {
+        val street = geocoding.streetAt(point, city(cityId)) ?: return null
+        val name = street.streetName ?: return null
+        // On the centerline, so that the block is the same from either sidewalk.
+        val onStreet = traffic.curbPoint(point, street.streetBearing) ?: point
+        return geometry.blocksAround(cityId, onStreet, name, street.streetBearing)
+            .firstOrNull()?.let { report(it) }
+    }
 
     override suspend fun nearby(cityId: String, center: GeoPoint): List<StreetReport> {
         val street = geocoding.streetAt(center, city(cityId))

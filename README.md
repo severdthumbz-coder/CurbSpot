@@ -127,6 +127,11 @@ observed data.
   rules are the made-up ones and are labelled as demo data.
 - **Street sides:** the direction a street runs comes from looking up a second house number on it,
   falling back to the Manhattan grid. When neither works, the app says the side names are unconfirmed.
+- **Guided tour:** on first launch a card walks through Search, a block and Head there, Parking,
+  History, Favorites, Vehicle and Settings, each over its own screen. Replay it from Settings.
+- **Parking without a search:** the block is found from the car's position and you are asked which
+  side you are on. It needs a connection. Cleaning reminders follow only where posted-sign data
+  matched.
 - **Car position:** Park Here listens to GPS for up to 8 seconds, keeps the most accurate reading and
   lets you move the pin. History keeps each spot with a note and an optional photo.
 - **Vehicle picture:** choose one on the Vehicle tab to replace the plain marker. Within 30 degrees of
@@ -138,7 +143,8 @@ observed data.
   headline number and replaces the estimate in "Head there" alerts. The searched or browsed
   location is sent to that service. Other estimates and curb rules are still simulated.
 - **Sharing:** "Share location" on the parked car or a history entry sends the address, a Google Maps
-  link, the times and your note through any app that accepts text.
+  link, the times and your note, with the parking photo attached if you took one. Some apps drop the
+  text when a picture is attached.
 - **One-way streets (New York City, real data):** zoomed-in maps show faint traffic arrows from the
   NYC Street Centerline on NYC Open Data, and Park Here faces the vehicle with the traffic. The area
   being viewed is sent to that service. Elsewhere two-way traffic is assumed.
