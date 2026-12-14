@@ -33,6 +33,7 @@ import com.curbspot.app.domain.model.Favorite
 import com.curbspot.app.domain.model.StreetReport
 import com.curbspot.app.domain.repository.FavoritesRepository
 import com.curbspot.app.domain.repository.StreetRepository
+import com.curbspot.app.ui.components.PostedRulesNote
 import com.curbspot.app.ui.components.DemoDataNotice
 import com.curbspot.app.ui.components.Loading
 import com.curbspot.app.ui.components.ScreenBar
@@ -151,7 +152,7 @@ fun SpotDetailsScreen(
             state.loading -> Loading()
             report == null -> Text("This spot is no longer available.", Modifier.padding(16.dp))
             else -> {
-                if (report.estimate.isSimulated) DemoDataNotice()
+                if (report.estimate.isSimulated) DemoDataNotice(postedRules = report.segment.rulesArePosted)
                 Column(
                     Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -172,6 +173,7 @@ fun SpotDetailsScreen(
                             Text(side.side.drivingHint, style = MaterialTheme.typography.bodySmall)
                         }
                         if (!segment.sidesVerified) UnverifiedSidesNote()
+                        if (segment.rulesArePosted) PostedRulesNote(segment.hasUnreadSigns)
                         Text("Estimated ${formatDateTime(report.estimate.asOf, state.zone)}")
                     }
                     Section("Alternate-side parking") {
@@ -188,7 +190,10 @@ fun SpotDetailsScreen(
                     }
                     Section("Public parking") {
                         val meter = segment.publicParking
-                        if (meter == null) {
+                        val hours = segment.curb.mapNotNull { it.meterHours }.minOrNull()
+                        if (meter == null && hours != null) {
+                            Text("The signs set a $hours hour limit. If there is a meter, it shows the rate and zone number.")
+                        } else if (meter == null) {
                             Text("No metered zone on file")
                         } else {
                             Text("Parking Zone ID: ${meter.zoneId}")
@@ -197,7 +202,11 @@ fun SpotDetailsScreen(
                         }
                     }
                     Section("No standing and construction") {
-                        if (segment.restrictions.isEmpty() && segment.construction.isEmpty()) Text("None on file")
+                        if (segment.rulesArePosted) {
+                            Text("See the signs below. Construction data is not connected.")
+                        } else if (segment.restrictions.isEmpty() && segment.construction.isEmpty()) {
+                            Text("None on file")
+                        }
                         segment.restrictions.forEach {
                             val times = it.window?.let(CurbSchedule::describe) ?: "at all times"
                             Text("${it.side.label}: ${it.description}, $times")
@@ -207,7 +216,9 @@ fun SpotDetailsScreen(
                         }
                     }
                     Section("School frontage") {
-                        if (segment.schoolParking.isEmpty()) Text("No school on this block")
+                        if (segment.schoolParking.isEmpty()) {
+                            Text(if (segment.rulesArePosted) "See the signs below" else "No school on this block")
+                        }
                         segment.schoolParking.forEach {
                             val answer = if (it.permitted) "parking permitted" else "parking not permitted"
                             Text("${it.schoolName} (${it.side.label}): $answer. ${it.condition}")

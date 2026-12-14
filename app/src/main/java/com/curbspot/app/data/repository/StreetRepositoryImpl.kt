@@ -9,6 +9,7 @@ import com.curbspot.app.data.source.StreetWorksSource
 import com.curbspot.app.domain.logic.AvailabilityEstimator
 import com.curbspot.app.domain.model.City
 import com.curbspot.app.domain.model.GeoPoint
+import com.curbspot.app.domain.model.SideCapacity
 import com.curbspot.app.domain.model.StreetReport
 import com.curbspot.app.domain.model.StreetSegment
 import com.curbspot.app.domain.repository.GeocodingRepository
@@ -73,22 +74,33 @@ class StreetRepositoryImpl @Inject constructor(
         val now = clock.instant()
         val rules = curbRules.rules(block)
         val attributes = road.attributes(block)
+        // Real signs also settle which sides the block has. Made-up works and schools would only
+        // contradict them, so they are left out.
+        val posted = rules.stretches.isNotEmpty()
+        val sides = if (!posted) {
+            block.sides
+        } else {
+            rules.stretches.groupBy { it.side }.map { (side, curb) ->
+                SideCapacity(side, curb.sumOf { it.feet } / AvailabilityEstimator.FEET_PER_SPACE)
+            }.sortedBy { it.side }
+        }
         val segment = StreetSegment(
             id = block.id,
             cityId = block.cityId,
             streetName = block.streetName,
             blockLabel = block.blockLabel,
             location = block.location,
-            sides = block.sides,
+            sides = sides,
             alternateSide = rules.alternateSide,
             restrictions = rules.restrictions,
-            construction = works.construction(block, now.atZone(zone).toLocalDate()),
+            construction = if (posted) emptyList() else works.construction(block, now.atZone(zone).toLocalDate()),
             signs = rules.signs,
             schoolParking = rules.schoolParking,
             speedLimitMph = attributes.speedLimitMph,
             speedBumps = attributes.speedBumps,
             publicParking = rules.publicParking,
-            sidesVerified = block.sidesVerified,
+            sidesVerified = posted || block.sidesVerified,
+            curb = rules.stretches,
         )
         val estimate = AvailabilityEstimator.estimate(
             segment = segment,

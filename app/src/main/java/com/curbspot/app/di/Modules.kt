@@ -29,7 +29,7 @@ import com.curbspot.app.data.source.OccupancySource
 import com.curbspot.app.data.source.RoadAttributesSource
 import com.curbspot.app.data.source.StreetGeometrySource
 import com.curbspot.app.data.source.StreetWorksSource
-import com.curbspot.app.data.source.mock.MockCurbRulesSource
+import com.curbspot.app.data.repository.NycCurbRules
 import com.curbspot.app.data.source.mock.MockGeometrySource
 import com.curbspot.app.data.source.mock.MockOccupancySource
 import com.curbspot.app.data.source.mock.MockRoadAttributesSource
@@ -59,7 +59,7 @@ import javax.inject.Singleton
 abstract class CityDataModule {
     @Binds abstract fun geometry(impl: MockGeometrySource): StreetGeometrySource
     @Binds abstract fun occupancy(impl: MockOccupancySource): OccupancySource
-    @Binds abstract fun curbRules(impl: MockCurbRulesSource): CurbRulesSource
+    @Binds abstract fun curbRules(impl: NycCurbRules): CurbRulesSource
     @Binds abstract fun streetWorks(impl: MockStreetWorksSource): StreetWorksSource
     @Binds abstract fun road(impl: MockRoadAttributesSource): RoadAttributesSource
 }

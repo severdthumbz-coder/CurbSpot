@@ -7,7 +7,9 @@ Kotlin, Jetpack Compose, Google Maps, MVVM, Room, Hilt, AlarmManager, WorkManage
 > speed limits, speed bumps, school frontage and zone IDs are generated. Street names are real and
 > coordinates approximate. Do not park by it: follow posted signs.
 >
-> The exception is Los Angeles meter sensors, which are live (see "Live meters" below).
+> The exceptions are Los Angeles meter sensors, which are live (see "Live meters" below), and New
+> York curb rules, which are read from the city's sign data (see "Posted rules"). How full a curb is
+> remains simulated everywhere else.
 
 ## Setup
 
@@ -97,7 +99,7 @@ Implement an interface in `data/source/CityDataSources.kt` and change its `@Bind
 | Interface | Possible real source | Notes |
 |---|---|---|
 | `OccupancySource` | A commercial availability provider | Los Angeles meter sensors are already connected, separately, through `LiveParkingRepository`. |
-| `CurbRulesSource` | New York: "Parking Regulation Locations and Signs" (data.cityofnewyork.us, `nfid-uabd`) and the DOT alternate-side suspension calendar (.ics) at nyc.gov/asp | Sign text has to be parsed into schedules. Weather suspensions are announced separately. |
+| `CurbRulesSource` | New York signs are connected (see "Posted rules"). Still to add: the DOT alternate-side suspension calendar (.ics) at nyc.gov/asp | Weather suspensions are announced separately. |
 | | San Francisco: "Street Sweeping Schedule" (`yhqp-riqs`) and "Parking regulations" (`hi6h-neyh`) on data.sfgov.org | |
 | | Los Angeles: "LADOT Metered Parking Inventory & Policies" on data.lacity.org | Rates, time limits and meter IDs. |
 | `StreetGeometrySource` | City street centerline data | Curb capacity usually has to be derived. |
@@ -116,6 +118,13 @@ observed data.
 
 - **Estimate:** open spaces = capacity x (1 - occupancy), zeroed for a side under construction,
   no-standing or cleaning. Chance = 1 - e^(-expected), capped at 97%. It is an uncalibrated heuristic.
+- **Posted rules (New York, real data):** "Parking Regulation Locations and Signs" (`nfid-uabd`)
+  is read around the searched point, matched to the block by street name and position, and turned
+  into stretches of legal and illegal curb (20 ft a car). Signs the app cannot read, including
+  seasonal ones, are marked "check the posted signs" and their curb is not counted. Hydrants,
+  driveways, temporary signs and construction are not taken out, and the block's far end is assumed
+  to be 20 ft past its last sign. Where no block is matched, or the service cannot be reached, the
+  rules are the made-up ones and are labelled as demo data.
 - **Street sides:** the direction a street runs comes from looking up a second house number on it,
   falling back to the Manhattan grid. When neither works, the app says the side names are unconfirmed.
 - **Car position:** Park Here listens to GPS for up to 8 seconds, keeps the most accurate reading and
@@ -125,9 +134,9 @@ observed data.
   one. There is a drawing for each of the eight directions. "Turn it around" corrects it.
 - **Live meters (Los Angeles, real data):** Find parking shows which metered spaces with a sensor are
   vacant within about 300 m, from the LADOT occupancy and inventory datasets on data.lacity.org.
-  Readings older than 24 hours are ignored, since many are days old. "Head there" alerts include the
-  count. The searched or browsed location is sent to that service. The estimates and curb rules
-  shown beside it are still simulated.
+  Readings older than 24 hours are ignored, since many are days old. Where sensors report, their vacant count is the
+  headline number and replaces the estimate in "Head there" alerts. The searched or browsed
+  location is sent to that service. Other estimates and curb rules are still simulated.
 - **Sharing:** "Share location" on the parked car or a history entry sends the address, a Google Maps
   link, the times and your note through any app that accepts text.
 - **One-way streets (New York City, real data):** zoomed-in maps show faint traffic arrows from the

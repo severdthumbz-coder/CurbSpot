@@ -84,9 +84,9 @@ class HeadingTracker @Inject constructor(
                     val reports = next.destination.segmentIds.mapNotNull { streets.report(it) }
                     val destination = next.destination
                     val live = liveParking.around(destination.cityId, destination.location)
-                    // Observed spaces come first; the estimate that follows may be simulated.
-                    val parking = listOfNotNull(LiveMeters.announcement(live), Approach.parkingSummary(reports))
-                    announcer.alert(next, stage, parking.joinToString(" "))
+                    // Where sensors report, say what they see and leave the estimate out.
+                    val parking = LiveMeters.announcement(live) ?: Approach.parkingSummary(reports)
+                    announcer.alert(next, stage, parking)
                 }
                 stage == ApproachStage.THERE
             }

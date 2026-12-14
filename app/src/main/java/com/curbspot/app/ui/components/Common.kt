@@ -134,10 +134,12 @@ fun WarningCard(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun DemoDataNotice(modifier: Modifier = Modifier, liveMeters: Boolean = false) {
+fun DemoDataNotice(modifier: Modifier = Modifier, liveMeters: Boolean = false, postedRules: Boolean = false) {
     Text(
         if (liveMeters) {
             "Meter sensors are live. Other counts and all rules are demo data. Follow posted signs."
+        } else if (postedRules) {
+            "Rules are from NYC sign data. How full the curb is, is simulated. Follow posted signs."
         } else {
             "Demo data: availability and rules are simulated. Always follow posted signs."
         },
@@ -146,6 +148,18 @@ fun DemoDataNotice(modifier: Modifier = Modifier, liveMeters: Boolean = false) {
             .padding(horizontal = 16.dp, vertical = 6.dp),
         color = MaterialTheme.colorScheme.onTertiaryContainer,
         style = MaterialTheme.typography.labelMedium,
+    )
+}
+
+/** What the sign data can and cannot tell. */
+@Composable
+fun PostedRulesNote(unreadSigns: Boolean) {
+    Text(
+        "Legal curb is worked out from NYC sign data, allowing 20 ft a car. Hydrants and driveways " +
+            "are not taken out." +
+            if (unreadSigns) " Some signs here couldn't be read, so check them." else "",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 

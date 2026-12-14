@@ -177,7 +177,8 @@ class ParkHereViewModel @Inject constructor(
             sides = sides,
             side = past?.side?.takeIf { it in sides } ?: recommended ?: sides.firstOrNull(),
             rules = segment?.alternateSide.orEmpty(),
-            maxStayMinutes = segment?.publicParking?.maxStayMinutes,
+            maxStayMinutes = segment?.publicParking?.maxStayMinutes
+                ?: segment?.curb?.mapNotNull { it.meterHours }?.minOrNull()?.times(60),
             durationMinutes = pastMinutes ?: 60,
             cost = past?.let { Money.plain(it.costCents) }.orEmpty(),
             spotLocation = past?.location ?: segment?.location,

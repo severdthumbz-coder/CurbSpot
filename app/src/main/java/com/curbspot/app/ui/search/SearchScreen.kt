@@ -71,11 +71,13 @@ import com.curbspot.app.domain.logic.Approach
 import com.curbspot.app.domain.logic.CurbSchedule
 import com.curbspot.app.domain.model.GeoPoint
 import com.curbspot.app.domain.model.LiveParking
+import com.curbspot.app.domain.model.MeterBlock
 import com.curbspot.app.domain.model.PlaceKind
 import com.curbspot.app.domain.model.SearchTarget
 import com.curbspot.app.domain.model.ThemeMode
 import com.curbspot.app.ui.components.DemoDataNotice
 import com.curbspot.app.ui.components.ParkingMap
+import com.curbspot.app.ui.components.PostedRulesNote
 import com.curbspot.app.ui.components.ScreenBar
 import com.curbspot.app.ui.components.Section
 import com.curbspot.app.ui.components.SpotBadge
@@ -219,7 +221,10 @@ fun SearchScreen(
                 meters = liveBlocks.flatMap { it.spaces },
             )
         }
-        DemoDataNotice(liveMeters = liveBlocks.isNotEmpty())
+        DemoDataNotice(
+            liveMeters = liveBlocks.isNotEmpty(),
+            postedRules = (state.destination?.report ?: state.reports.firstOrNull())?.segment?.rulesArePosted == true,
+        )
 
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -261,6 +266,7 @@ fun SearchScreen(
                     val going = state.trip?.destination?.label == destination.label
                     DestinationCard(
                         destination,
+                        live = liveBlocks,
                         going = going,
                         needsPrecise = needsPrecise && !permissions.preciseLocation,
                         onHeadThere = {
@@ -296,7 +302,10 @@ fun SearchScreen(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         leadingContent = { SpotBadge(report.estimate.totalSpots) },
                         headlineContent = { Text(report.segment.displayName) },
-                        supportingContent = { Text(chanceLabel(report.estimate.probability)) },
+                        supportingContent = {
+                            val rules = if (report.segment.rulesArePosted) "posted rules, " else ""
+                            Text("${chanceLabel(report.estimate.probability)} (${rules}simulated)")
+                        },
                     )
                 }
             }
@@ -316,6 +325,7 @@ private fun ActionChip(label: String, icon: ImageVector, onClick: () -> Unit) {
 @Composable
 private fun DestinationCard(
     destination: DestinationResult,
+    live: List<MeterBlock>,
     going: Boolean,
     needsPrecise: Boolean,
     onHeadThere: () -> Unit,
@@ -325,21 +335,35 @@ private fun DestinationCard(
     val report = destination.report
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Section(destination.label, Modifier.clickable(onClick = onDetails)) {
+        // What sensors see takes the place of the made-up count wherever they report.
+        val observed = live.isNotEmpty()
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SpotBadge(report.estimate.totalSpots)
+            SpotBadge(if (observed) live.sumOf { it.vacant } else report.estimate.totalSpots)
             Column {
                 Text(
-                    "open spots on ${report.segment.streetName}",
+                    if (observed) "vacant metered spaces nearby" else "open spots on ${report.segment.streetName}",
                     style = MaterialTheme.typography.titleLarge,
                 )
-                Text(chanceLabel(report.estimate.probability), color = muted)
+                Text(
+                    if (observed) {
+                        "Live sensors, within about 1,000 ft"
+                    } else {
+                        "${chanceLabel(report.estimate.probability)} (simulated)"
+                    },
+                    color = muted,
+                )
             }
         }
         report.estimate.sides.forEach { side ->
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Column {
                 Text(
-                    "${side.side.label}: ${side.estimatedSpots} of ${side.spaces}",
+                    when {
+                        observed -> side.side.label
+                        report.segment.rulesArePosted ->
+                            "${side.side.label}: ${side.estimatedSpots} open of ${side.spaces} legal"
+                        else -> "${side.side.label}: ${side.estimatedSpots} of ${side.spaces}"
+                    },
                     style = MaterialTheme.typography.titleSmall,
                 )
                 side.blockedReason?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -353,6 +377,7 @@ private fun DestinationCard(
             }
         }
         if (!report.segment.sidesVerified) UnverifiedSidesNote()
+        if (report.segment.rulesArePosted) PostedRulesNote(report.segment.hasUnreadSigns)
         if (report.segment.alternateSide.isNotEmpty()) {
             val recommended = destination.recommendedSide
             Surface(

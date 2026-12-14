@@ -51,6 +51,20 @@ data class PublicParking(val zoneId: String, val ratePerHourCents: Long, val max
 
 data class SideCapacity(val side: StreetSide, val spaces: Int)
 
+/** A time a car may not be on a stretch of curb. A null [window] means never. */
+data class CurbBan(val description: String, val window: WeeklyWindow?)
+
+/** A length of one curb to which the same posted rules apply. */
+data class CurbStretch(
+    val side: StreetSide,
+    val feet: Int,
+    val bans: List<CurbBan> = emptyList(),
+    val cleaning: List<WeeklyWindow> = emptyList(),
+    val meterHours: Int? = null,
+    /** A sign here could not be read, so no space on it is counted. */
+    val unclear: Boolean = false,
+)
+
 data class StreetSegment(
     val id: String,
     val cityId: String,
@@ -68,7 +82,11 @@ data class StreetSegment(
     val publicParking: PublicParking?,
     /** False when the street's direction is a guess, so the compass names of its sides may be wrong. */
     val sidesVerified: Boolean = true,
+    /** Rules by stretch of curb, from posted-sign data; empty where the rules are made up. */
+    val curb: List<CurbStretch> = emptyList(),
 ) {
+    val rulesArePosted: Boolean get() = curb.isNotEmpty()
+    val hasUnreadSigns: Boolean get() = curb.any { it.unclear }
     val displayName: String get() = "$streetName ($blockLabel)"
 }
 

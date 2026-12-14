@@ -3,6 +3,7 @@ package com.curbspot.app.data.source
 import com.curbspot.app.domain.model.AlternateSideRule
 import com.curbspot.app.domain.model.City
 import com.curbspot.app.domain.model.ConstructionNotice
+import com.curbspot.app.domain.model.CurbStretch
 import com.curbspot.app.domain.model.GeoPoint
 import com.curbspot.app.domain.model.PublicParking
 import com.curbspot.app.domain.model.Restriction
@@ -37,6 +38,8 @@ data class CurbRules(
     val signs: List<Sign>,
     val schoolParking: List<SchoolParking>,
     val publicParking: PublicParking?,
+    /** Set only when the rules come from real sign data. */
+    val stretches: List<CurbStretch> = emptyList(),
 )
 
 data class RoadAttributes(val speedLimitMph: Int, val speedBumps: Int)
