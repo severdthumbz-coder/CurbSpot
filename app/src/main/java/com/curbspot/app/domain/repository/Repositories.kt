@@ -1,5 +1,6 @@
 package com.curbspot.app.domain.repository
 
+import com.curbspot.app.domain.logic.MoveReason
 import com.curbspot.app.domain.model.OneWayStreet
 import com.curbspot.app.domain.model.VehicleType
 import com.curbspot.app.domain.model.AppSettings
@@ -129,7 +130,8 @@ interface ReminderScheduler {
 interface SessionNotifier {
     fun showOngoing(session: ParkingSession)
     fun expiring(session: ParkingSession)
-    fun cleaning(session: ParkingSession, cleaningStart: Instant)
+    /** A warning that the car has to move at [start]. */
+    fun cleaning(session: ParkingSession, start: Instant, reason: MoveReason)
     fun clear(sessionId: Long)
 }
 

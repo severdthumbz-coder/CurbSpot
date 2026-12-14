@@ -168,10 +168,14 @@ fun DemoDataNotice(modifier: Modifier = Modifier, liveMeters: Boolean = false, p
 
 /** What the sign data can and cannot tell. */
 @Composable
-fun PostedRulesNote(unreadSigns: Boolean) {
+fun PostedRulesNote(unreadSigns: Boolean, hydrantsChecked: Boolean) {
     Text(
-        "Legal curb is worked out from NYC sign data, allowing 20 ft a car. Hydrants and driveways " +
-            "are not taken out." +
+        "Legal curb is worked out from NYC sign data, allowing 20 ft a car. " +
+            (if (hydrantsChecked) {
+                "Curb within 15 ft of a hydrant is taken out; driveways are not."
+            } else {
+                "Hydrants and driveways are not taken out."
+            }) +
             if (unreadSigns) " Some signs here couldn't be read, so check them." else "",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

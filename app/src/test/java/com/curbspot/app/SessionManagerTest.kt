@@ -1,5 +1,6 @@
 package com.curbspot.app
 
+import com.curbspot.app.domain.logic.MoveReason
 import com.curbspot.app.domain.model.VehicleType
 import com.curbspot.app.domain.repository.GeocodingRepository
 import com.curbspot.app.domain.repository.FavoritesRepository
@@ -68,7 +69,7 @@ class SessionManagerTest {
         var expiryAlerts = 0
         override fun showOngoing(session: ParkingSession) = Unit
         override fun expiring(session: ParkingSession) { expiryAlerts++ }
-        override fun cleaning(session: ParkingSession, cleaningStart: Instant) = Unit
+        override fun cleaning(session: ParkingSession, start: Instant, reason: MoveReason) = Unit
         override fun clear(sessionId: Long) = Unit
     }
 

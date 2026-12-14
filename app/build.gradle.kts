@@ -38,6 +38,9 @@ android {
         versionName = versionProperties.getProperty("VERSION_NAME").trim()
         manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
         buildConfigField("boolean", "HAS_MAPS_KEY", mapsApiKey.isNotBlank().toString())
+        // Optional: snow and emergency street-cleaning suspensions from NYC 311.
+        val key311 = localProperties.getProperty("NYC_311_API_KEY") ?: System.getenv("NYC_311_API_KEY") ?: ""
+        buildConfigField("String", "NYC_311_API_KEY", "\"${key311.trim()}\"")
     }
 
     signingConfigs {

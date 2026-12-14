@@ -1,5 +1,6 @@
 package com.curbspot.app.domain
 
+import com.curbspot.app.domain.logic.MoveByRules
 import com.curbspot.app.domain.logic.ReminderPlanner
 import com.curbspot.app.domain.model.ParkingSession
 import com.curbspot.app.domain.repository.ReminderScheduler
@@ -120,9 +121,16 @@ class ParkingSessionManager @Inject constructor(
         val session = sessions.get(sessionId) ?: return@withLock
         val done = session.cleaningNotifiedFor
         if (!session.isActive || (done != null && done >= cleaningStart)) return@withLock
-        // The city may have suspended cleaning since the alarm was set.
-        val date = cleaningStart.atZone(java.time.ZoneId.of(session.timeZoneId)).toLocalDate()
-        if (date !in streets.suspendedDates(session.cityId)) notifier.cleaning(session, cleaningStart)
+        // The city may have suspended cleaning since the alarm was set, so look again.
+        val due = MoveByRules.next(
+            ReminderPlanner.termsOf(session),
+            session.startedAt,
+            cleaningStart,
+            java.time.ZoneId.of(session.timeZoneId),
+            streets.suspendedDates(session.cityId),
+            after = cleaningStart.minusSeconds(1),
+        )
+        if (due?.at == cleaningStart) notifier.cleaning(session, cleaningStart, due.reason)
         val updated = session.copy(cleaningNotifiedFor = cleaningStart)
         sessions.update(updated)
         schedule(updated)

@@ -49,8 +49,9 @@ private val stops = listOf(
         TourArea.PARKING,
         "Parking",
         "Save where the car is: check the pin, pick the side of the street, set how long you expect " +
-            "to stay, then Start parking. While parked you get a timer, reminders, a note and photo, " +
-            "directions back and Share location.",
+            "to stay, then Start parking. In New York, where the signs can be read, you see how long the " +
+            "side stays legal. While parked you get a timer, reminders, a note and photo, directions " +
+            "back and Share location.",
     ),
     TourStop(
         TourArea.HISTORY,

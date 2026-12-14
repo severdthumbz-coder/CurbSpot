@@ -60,7 +60,7 @@ object Money {
     fun plain(cents: Long): String = if (cents == 0L) "" else BigDecimal.valueOf(cents, 2).toPlainString()
 }
 
-data class Reminder(val triggerAt: Instant, val eventAt: Instant)
+data class Reminder(val triggerAt: Instant, val eventAt: Instant, val reason: MoveReason? = null)
 
 object ReminderPlanner {
 
@@ -72,8 +72,8 @@ object ReminderPlanner {
     }
 
     /**
-     * Warning before the next cleaning window on the parked side. If the window is already running,
-     * or starts within the lead time, the warning is due immediately.
+     * Warning before the car next has to move: street cleaning, and where every posted sign was
+     * read, no-parking times and time limits too. Due at once if that is running or close.
      */
     fun cleaning(
         session: ParkingSession,
@@ -81,19 +81,17 @@ object ReminderPlanner {
         leadMinutes: Int,
         suspended: Set<LocalDate>,
     ): Reminder? {
-        if (!session.isActive || session.cleaningWindows.isEmpty()) return null
-        val zone = ZoneId.of(session.timeZoneId)
+        if (!session.isActive) return null
         val done = session.cleaningNotifiedFor
-        val running = CurbSchedule.activeAt(session.cleaningWindows, now, zone, suspended)
-        val next = if (running != null && (done == null || running.start > done)) {
-            running
-        } else {
-            val after = if (done != null && done > now) done else now
-            CurbSchedule.nextStartingAfter(session.cleaningWindows, after, zone, suspended) ?: return null
-        }
-        val ideal = next.start.minus(Duration.ofMinutes(leadMinutes.toLong()))
-        return Reminder(maxOf(ideal, now), next.start)
+        val move = MoveByRules.next(
+            termsOf(session), session.startedAt, now, ZoneId.of(session.timeZoneId), suspended, after = done,
+        ) ?: return null
+        val ideal = move.at.minus(Duration.ofMinutes(leadMinutes.toLong()))
+        return Reminder(maxOf(ideal, now), move.at, move.reason)
     }
+
+    fun termsOf(session: ParkingSession) =
+        CurbTerms(session.cleaningWindows, session.banWindows, session.timeLimits)
 }
 
 object NearbyAlertPolicy {

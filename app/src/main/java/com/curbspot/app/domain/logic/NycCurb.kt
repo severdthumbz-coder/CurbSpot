@@ -5,6 +5,8 @@ import com.curbspot.app.domain.model.CurbStretch
 import com.curbspot.app.domain.model.GeoPoint
 import com.curbspot.app.domain.model.Sign
 import com.curbspot.app.domain.model.StreetSide
+import com.curbspot.app.domain.model.TimeLimit
+import java.time.DayOfWeek
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -12,6 +14,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
@@ -29,6 +32,9 @@ data class SignRow(
     val y: Double,
 )
 
+/** A fire hydrant, at [x] and [y] in state plane feet. */
+data class Hydrant(val x: Double, val y: Double, val point: GeoPoint)
+
 /** The curb of one block as its signs describe it, each side's stretches in order. */
 data class PostedCurb(val stretches: List<CurbStretch>, val signs: List<Sign>)
 
@@ -45,7 +51,18 @@ object NycCurb {
     /** The data gives no block length, so the curb is taken to end this far past the last post. */
     private const val END_FEET = 20
 
-    fun read(rows: List<SignRow>, streetName: String, location: GeoPoint): PostedCurb? {
+    /** NYC bans parking within this distance of a hydrant, on either side of it. */
+    const val HYDRANT_FEET = 15
+
+    /** A hydrant farther than this from the line of the sign posts is on some other curb. */
+    private const val CURB_FEET = 15.0
+
+    fun read(
+        rows: List<SignRow>,
+        streetName: String,
+        location: GeoPoint,
+        hydrants: List<Hydrant> = emptyList(),
+    ): PostedCurb? {
         // Spaces are dropped because the data spells some names both ways, such as "De Kalb".
         val wanted = streetKey(streetName).replace(" ", "")
         val here = statePlane(location)
@@ -64,7 +81,8 @@ object NycCurb {
             val sameCorner = block.filter { it.fromStreet == key.second }
             val direction = direction(face) ?: direction(sameCorner)
             val end = sameCorner.maxOf { it.distanceFeet } + END_FEET
-            stretches += stretches(side, face, direction, end)
+            val cleared = cleared(face, direction, end, hydrants)
+            stretches += stretches(side, face, direction, end, cleared)
             face.map { it.description }.distinct()
                 .filter { NycSignText.read(it) != SignMeaning.Ignored }
                 .map { Sign(side, NycSignText.display(it)) }
@@ -83,6 +101,7 @@ object NycCurb {
         face: List<SignRow>,
         direction: Pair<Double, Double>?,
         end: Int,
+        cleared: List<IntRange>,
     ): List<CurbStretch> {
         val placed = face.mapNotNull { row ->
             val meaning = NycSignText.read(row.description)
@@ -124,7 +143,36 @@ object NycCurb {
                 cleaning = here.filterIsInstance<SignMeaning.Cleaning>().flatMap { it.windows }.distinct(),
                 meterHours = here.filterIsInstance<SignMeaning.Meter>().mapNotNull { it.hours }.minOrNull(),
                 unclear = SignMeaning.Unclear in here,
+                limits = here.filterIsInstance<SignMeaning.Meter>().flatMap { meter ->
+                    val hours = meter.hours ?: return@flatMap emptyList()
+                    meter.windows.ifEmpty { listOf(MoveByRules.allDay(DayOfWeek.entries.toSet())) }
+                        .map { TimeLimit(hours, it) }
+                }.distinct(),
+                hydrantFeet = (from until to).count { foot -> cleared.any { foot >= it.first && foot < it.last } },
             )
+        }
+    }
+
+    /** The stretches of one face, in feet from its corner, that hydrants take away. */
+    private fun cleared(
+        face: List<SignRow>,
+        direction: Pair<Double, Double>?,
+        end: Int,
+        hydrants: List<Hydrant>,
+    ): List<IntRange> {
+        val (dx, dy) = direction ?: return emptyList()
+        val post = placedWell(face).firstOrNull() ?: return emptyList()
+        val x = post.x - dx * post.distanceFeet
+        val y = post.y - dy * post.distanceFeet
+        return hydrants.mapNotNull { hydrant ->
+            val along = (hydrant.x - x) * dx + (hydrant.y - y) * dy
+            val across = abs((hydrant.x - x) * dy - (hydrant.y - y) * dx)
+            val at = along.roundToInt()
+            if (across > CURB_FEET || at < -HYDRANT_FEET || at > end + HYDRANT_FEET) {
+                null
+            } else {
+                at - HYDRANT_FEET..at + HYDRANT_FEET
+            }
         }
     }
 

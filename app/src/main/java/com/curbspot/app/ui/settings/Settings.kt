@@ -96,7 +96,7 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewMo
                     }
                 }
             }
-            Section("Warn me before street cleaning") {
+            Section("Warn me before I have to move") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(30, 60, 120, 720).forEach { minutes ->
                         FilterChip(
@@ -136,9 +136,16 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewMo
             }
             Section("About the data") {
                 Text(
-                    "Real: New York curb rules from posted-sign data where a block is matched, New York " +
-                        "one-way streets and Los Angeles meter sensors. Simulated: how full a curb is, other " +
-                        "rules, construction, road details and zone IDs. Follow posted signs.",
+                    "Real: New York curb rules from posted-sign data where a block is matched, fire hydrants, " +
+                        "NYC DOT's street-cleaning holidays, New York one-way streets and Los Angeles meter " +
+                        "sensors. Simulated: how full a curb is, other rules, construction, road details and " +
+                        "zone IDs. " +
+                        (if (BuildConfig.NYC_311_API_KEY.isBlank()) {
+                            "Snow and emergency suspensions are not checked (no NYC 311 key). "
+                        } else {
+                            "Snow and emergency suspensions come from NYC 311 when it can be reached. "
+                        }) +
+                        "Follow posted signs.",
                 )
             }
             Section("App version") {

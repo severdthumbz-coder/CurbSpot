@@ -173,7 +173,7 @@ fun SpotDetailsScreen(
                             Text(side.side.drivingHint, style = MaterialTheme.typography.bodySmall)
                         }
                         if (!segment.sidesVerified) UnverifiedSidesNote()
-                        if (segment.rulesArePosted) PostedRulesNote(segment.hasUnreadSigns)
+                        if (segment.rulesArePosted) PostedRulesNote(segment.hasUnreadSigns, segment.hydrants != null)
                         Text("Estimated ${formatDateTime(report.estimate.asOf, state.zone)}")
                     }
                     Section("Alternate-side parking") {

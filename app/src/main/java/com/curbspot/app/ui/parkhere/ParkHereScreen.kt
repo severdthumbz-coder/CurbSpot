@@ -1,5 +1,10 @@
 package com.curbspot.app.ui.parkhere
 
+import com.curbspot.app.domain.logic.Geo
+import com.curbspot.app.domain.logic.ReminderPlanner
+import com.curbspot.app.domain.logic.MoveReason
+import com.curbspot.app.domain.logic.MoveByRules
+import com.curbspot.app.BuildConfig
 import com.curbspot.app.ui.components.heading
 import com.curbspot.app.domain.logic.VehicleFacing
 import androidx.compose.foundation.layout.Arrangement
@@ -148,6 +153,7 @@ private fun StartForm(form: ParkForm, viewModel: ParkHereViewModel, onFindSpot: 
                 windows.isEmpty() -> Text("No cleaning rule on file for this side.")
                 else -> windows.forEach { Text("Move for cleaning: ${CurbSchedule.describe(it)}") }
             }
+            if (form.rulesArePosted && form.side != null) MoveByPreview(form, viewModel)
             if (form.fromPin) {
                 if (form.rulesArePosted) Text("Times come from NYC sign data. Check the posted signs.")
                 Text("If the car is drawn on the wrong side of the street, use Adjust pin.")
@@ -165,6 +171,8 @@ private fun StartForm(form: ParkForm, viewModel: ParkHereViewModel, onFindSpot: 
             OutlinedButton(onClick = onFindSpot) { Text("Find a spot") }
         }
     }
+
+    HydrantWarning(form)
 
     Section("Expected parking time") {
         Row(
@@ -313,16 +321,20 @@ private fun ActiveSession(session: ParkingSession, viewModel: ParkHereViewModel)
     val suspended by produceState(emptySet<LocalDate>(), session.cityId) {
         value = viewModel.suspendedDates(session.cityId)
     }
-    val upcoming = CurbSchedule.activeAt(session.cleaningWindows, now, zone, suspended)
-    val next = upcoming ?: CurbSchedule.nextStartingAfter(session.cleaningWindows, now, zone, suspended)
-    if (next != null) {
+    val move = MoveByRules.next(ReminderPlanner.termsOf(session), session.startedAt, now, zone, suspended)
+    if (move != null) {
+        val time = formatDateTime(move.at, zone)
         WarningCard(
-            if (upcoming != null) {
-                "Scheduled street cleaning is in effect on your side now."
-            } else {
-                "Move before ${formatDateTime(next.start, zone)} for street cleaning."
+            when {
+                !session.signsRead && move.at <= now -> "Scheduled street cleaning is in effect on your side now."
+                !session.signsRead -> "Move before $time for street cleaning."
+                move.at > now -> "Legal until $time. Then ${move.reason.label} starts or runs out."
+                move.reason == MoveReason.TIME_LIMIT -> "The posted time limit ran out at $time."
+                else -> "Signs on your side don't allow parking now (${move.reason.label}). Check them."
             },
         )
+    } else if (session.signsRead) {
+        Text("The signs read on your side set no time to move by.")
     }
 
     NotificationPermissionCard(permissions, refresh)
@@ -391,3 +403,63 @@ private fun clockText(duration: Duration): String {
     val seconds = duration.seconds.coerceAtLeast(0)
     return "%d:%02d:%02d".format(seconds / 3600, seconds % 3600 / 60, seconds % 60)
 }
+
+/** The latest the car could stay if parked on the chosen side now. */
+@Composable
+private fun MoveByPreview(form: ParkForm, viewModel: ParkHereViewModel) {
+    val zone = ZoneId.of(form.timeZoneId)
+    val now by produceState(viewModel.now(), form.cityId) {
+        while (true) {
+            value = viewModel.now()
+            delay(30_000)
+        }
+    }
+    val suspended by produceState(emptySet<LocalDate>(), form.cityId) {
+        value = viewModel.suspendedDates(form.cityId)
+    }
+    val terms = MoveByRules.terms(form.curb, form.side)
+    if (terms == null) {
+        Text("No \"move by\" time: a sign on this side couldn't be read, or none of it allows parking.")
+        return
+    }
+    val move = MoveByRules.next(terms, now, now, zone, suspended)
+    when {
+        move == null -> Text("The signs read on this side set no time to move by.")
+        move.at <= now -> WarningCard("Signs on this side don't allow parking now (${move.reason.label}).")
+        else -> {
+            Text(
+                "Legal until ${formatDateTime(move.at, zone)} (${move.reason.label})",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            if (now.plus(Duration.ofMinutes(form.durationMinutes.toLong())) > move.at) {
+                WarningCard("Your expected parking time runs past that.")
+            }
+        }
+    }
+    Text(
+        "Counts every sign on this side, so it may be earlier than your exact spot needs.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (form.cityId == "nyc" && BuildConfig.NYC_311_API_KEY.isBlank()) {
+        Text(
+            "Holiday suspensions are included. Snow and emergency suspensions are not checked.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** GPS can be off by more than the 15 ft rule, so this warns a little wider than the rule. */
+@Composable
+private fun HydrantWarning(form: ParkForm) {
+    val car = form.carLocation ?: return
+    val nearest = form.hydrants?.minOfOrNull { Geo.distanceMeters(it, car) } ?: return
+    if (nearest > HYDRANT_WARNING_METERS) return
+    WarningCard(
+        "A fire hydrant is about ${(nearest * 3.28084).toInt()} ft from the pin. NYC bans parking within " +
+            "15 ft of one, so check before you leave.",
+    )
+}
+
+private const val HYDRANT_WARNING_METERS = 9.0

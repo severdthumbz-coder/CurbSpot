@@ -62,6 +62,9 @@ data class SideCapacity(val side: StreetSide, val spaces: Int)
 /** A time a car may not be on a stretch of curb. A null [window] means never. */
 data class CurbBan(val description: String, val window: WeeklyWindow?)
 
+/** Parking for at most [hours] while [window] runs. */
+data class TimeLimit(val hours: Int, val window: WeeklyWindow)
+
 /** A length of one curb to which the same posted rules apply. */
 data class CurbStretch(
     val side: StreetSide,
@@ -71,6 +74,9 @@ data class CurbStretch(
     val meterHours: Int? = null,
     /** A sign here could not be read, so no space on it is counted. */
     val unclear: Boolean = false,
+    val limits: List<TimeLimit> = emptyList(),
+    /** How much of this length is within 15 ft of a fire hydrant. */
+    val hydrantFeet: Int = 0,
 )
 
 data class StreetSegment(
@@ -92,6 +98,8 @@ data class StreetSegment(
     val sidesVerified: Boolean = true,
     /** Rules by stretch of curb, from posted-sign data; empty where the rules are made up. */
     val curb: List<CurbStretch> = emptyList(),
+    /** Fire hydrants near the block; null if they were not looked up. */
+    val hydrants: List<GeoPoint>? = null,
 ) {
     val rulesArePosted: Boolean get() = curb.isNotEmpty()
     val hasUnreadSigns: Boolean get() = curb.any { it.unclear }
@@ -154,6 +162,11 @@ data class ParkingSession(
     val photoPath: String? = null,
     /** The driver turned the vehicle around, as is needed on some one-way streets. */
     val facingReversed: Boolean = false,
+    /** Times parking is banned on the parked side, from posted signs. */
+    val banWindows: List<WeeklyWindow> = emptyList(),
+    val timeLimits: List<TimeLimit> = emptyList(),
+    /** Every sign on the parked side was read, so a "move by" time can be given. */
+    val signsRead: Boolean = false,
 ) {
     val isActive: Boolean get() = endedAt == null
 }

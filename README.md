@@ -20,6 +20,11 @@ Kotlin, Jetpack Compose, Google Maps, MVVM, Room, Hilt, AlarmManager, WorkManage
    ```
    MAPS_API_KEY=your_key_here
    ```
+   Optional, for snow and emergency street-cleaning suspensions: sign up at
+   https://api-portal.nyc.gov/signup/, subscribe to "NYC 311 Public Developers" and add the key:
+   ```
+   NYC_311_API_KEY=your_311_key
+   ```
 4. Sync and run on a device or emulator **with Google Play services** (API 26+).
 
 ```
@@ -99,7 +104,7 @@ Implement an interface in `data/source/CityDataSources.kt` and change its `@Bind
 | Interface | Possible real source | Notes |
 |---|---|---|
 | `OccupancySource` | A commercial availability provider | Los Angeles meter sensors are already connected, separately, through `LiveParkingRepository`. |
-| `CurbRulesSource` | New York signs are connected (see "Posted rules"). Still to add: the DOT alternate-side suspension calendar (.ics) at nyc.gov/asp | Weather suspensions are announced separately. |
+| `CurbRulesSource` | New York signs, hydrants and suspensions are connected (see "Posted rules"). | Add each new year of DOT holidays to `SuspensionCalendar`. |
 | | San Francisco: "Street Sweeping Schedule" (`yhqp-riqs`) and "Parking regulations" (`hi6h-neyh`) on data.sfgov.org | |
 | | Los Angeles: "LADOT Metered Parking Inventory & Policies" on data.lacity.org | Rates, time limits and meter IDs. |
 | `StreetGeometrySource` | City street centerline data | Curb capacity usually has to be derived. |
@@ -121,10 +126,17 @@ observed data.
 - **Posted rules (New York, real data):** "Parking Regulation Locations and Signs" (`nfid-uabd`)
   is read around the searched point, matched to the block by street name and position, and turned
   into stretches of legal and illegal curb (20 ft a car). Signs the app cannot read, including
-  seasonal ones, are marked "check the posted signs" and their curb is not counted. Hydrants,
-  driveways, temporary signs and construction are not taken out, and the block's far end is assumed
+  seasonal ones, are marked "check the posted signs" and their curb is not counted. Curb within
+  15 ft of a hydrant (`5bgh-vtsn`) is taken out. Driveways, temporary signs and construction are not taken out, and the block's far end is assumed
   to be 20 ft past its last sign. Where no block is matched, or the service cannot be reached, the
   rules are the made-up ones and are labelled as demo data.
+- **Move by:** where every sign on the parked side was read, the app gives the first time that side
+  stops being legal (street cleaning, a timed ban or a posted time limit) and reminds you before
+  it. It counts every rule on the side, so it can be earlier than your exact spot needs.
+- **Suspensions:** NYC DOT's published 2026 and 2027 holiday dates are built in. With a 311 key,
+  announced snow and emergency suspensions are added. They affect street cleaning only.
+- **Weak signal:** downloaded signs and hydrants are kept on the phone and reused for 7 days, or up
+  to 90 days when the download fails.
 - **Street sides:** the direction a street runs comes from looking up a second house number on it,
   falling back to the Manhattan grid. When neither works, the app says the side names are unconfirmed.
 - **Guided tour:** on first launch a card walks through Search, a block and Head there, Parking,
@@ -167,13 +179,14 @@ observed data.
 
 - One active session and one vehicle. Vehicle details are stored but not used elsewhere.
 - Cleaning reminders need a session started from a spot with rules and a side selected.
-- Mock cleaning suspensions cover only Jan 1, Jul 4 and Dec 25.
+- Outside New York, and for New York years after 2027, suspensions cover only Jan 1, Jul 4 and
+  Dec 25.
 - At most 100 favorites get geofences. Home and Work have no one-mile alert.
 - A trip is not restored if Android stops the app. Publishing with the location foreground service
   needs a declaration in the Play Console.
 - Android 14+ lets users swipe away the ongoing timer notification.
 - UI strings are hardcoded in English. There are no instrumented or UI tests.
-- The database is at version 3, with migrations from 1 and 2. None has an instrumented test.
+- The database is at version 4, with migrations from 1, 2 and 3. None has an instrumented test.
 
 ## Before publishing on Google Play
 

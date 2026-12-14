@@ -81,7 +81,12 @@ object AvailabilityEstimator {
             }
             if (reason == null) {
                 // Neighbouring legal stretches hold cars across the post between them.
-                run += stretch.feet
+                run += stretch.feet - stretch.hydrantFeet
+                // A hydrant splits the curb, so cars cannot straddle it.
+                if (stretch.hydrantFeet > 0) {
+                    spaces += run / FEET_PER_SPACE
+                    run = 0
+                }
             } else {
                 spaces += run / FEET_PER_SPACE
                 run = 0

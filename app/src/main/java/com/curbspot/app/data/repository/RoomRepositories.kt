@@ -7,6 +7,7 @@ import com.curbspot.app.data.local.SessionEntity
 import com.curbspot.app.data.local.VehicleDao
 import com.curbspot.app.data.local.VehicleEntity
 import com.curbspot.app.domain.logic.CurbSchedule
+import com.curbspot.app.domain.logic.MoveByRules
 import com.curbspot.app.domain.model.Favorite
 import com.curbspot.app.domain.model.GeoPoint
 import com.curbspot.app.domain.model.ParkingSession
@@ -78,6 +79,9 @@ private fun SessionEntity.toModel() = ParkingSession(
     note = note,
     photoPath = photoPath,
     facingReversed = facingReversed,
+    banWindows = MoveByRules.decode(curbTerms).first,
+    timeLimits = MoveByRules.decode(curbTerms).second,
+    signsRead = curbTerms.isNotEmpty(),
 )
 
 private fun ParkingSession.toEntity() = SessionEntity(
@@ -101,6 +105,7 @@ private fun ParkingSession.toEntity() = SessionEntity(
     note = note,
     photoPath = photoPath,
     facingReversed = facingReversed,
+    curbTerms = if (signsRead) MoveByRules.encode(banWindows, timeLimits) else "",
 )
 
 private fun FavoriteEntity.toModel() = Favorite(

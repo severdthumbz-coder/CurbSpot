@@ -1,2 +1,5 @@
 # Copy to local.properties (Android Studio adds sdk.dir itself).
 MAPS_API_KEY=YOUR_GOOGLE_MAPS_ANDROID_API_KEY
+
+# Optional: snow and emergency street-cleaning suspensions, from https://api-portal.nyc.gov/
+# NYC_311_API_KEY=

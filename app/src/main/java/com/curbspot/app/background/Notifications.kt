@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.curbspot.app.MainActivity
 import com.curbspot.app.R
+import com.curbspot.app.domain.logic.MoveReason
 import com.curbspot.app.domain.logic.Approach
 import com.curbspot.app.domain.model.ApproachStage
 import com.curbspot.app.domain.model.Favorite
@@ -41,7 +42,7 @@ class AppNotifier @Inject constructor(
             listOf(
                 channel(TIMER, "Parking timer", NotificationManagerCompat.IMPORTANCE_LOW),
                 channel(EXPIRY, "Parking time running out", NotificationManagerCompat.IMPORTANCE_HIGH),
-                channel(CLEANING, "Street cleaning reminders", NotificationManagerCompat.IMPORTANCE_HIGH),
+                channel(CLEANING, "Move your car reminders", NotificationManagerCompat.IMPORTANCE_HIGH),
                 channel(NEARBY, "Favorite spots nearby", NotificationManagerCompat.IMPORTANCE_DEFAULT),
                 channel(PROMPT, "Save your spot after driving", NotificationManagerCompat.IMPORTANCE_HIGH),
                 channel(TRIP, "Heading to a destination", NotificationManagerCompat.IMPORTANCE_LOW),
@@ -76,13 +77,15 @@ class AppNotifier @Inject constructor(
         )
     }
 
-    override fun cleaning(session: ParkingSession, cleaningStart: Instant) {
+    override fun cleaning(session: ParkingSession, start: Instant, reason: MoveReason) {
         val format = DateTimeFormatter.ofPattern("EEE h:mm a")
-        val start = cleaningStart.atZone(ZoneId.of(session.timeZoneId)).format(format)
-        post(
-            TAG_CLEANING, session.id,
-            builder(CLEANING, "Move your car for street cleaning", "${session.address}: cleaning starts $start"),
-        )
+        val time = start.atZone(ZoneId.of(session.timeZoneId)).format(format)
+        val (title, text) = when (reason) {
+            MoveReason.CLEANING -> "Move your car for street cleaning" to "cleaning starts $time"
+            MoveReason.BAN -> "Move your car: no parking soon" to "parking is not allowed from $time"
+            MoveReason.TIME_LIMIT -> "Move your car: time limit" to "the posted limit runs out $time"
+        }
+        post(TAG_CLEANING, session.id, builder(CLEANING, title, "${session.address}: $text"))
     }
 
     /** Shown when the phone drops the car's Bluetooth connection. */

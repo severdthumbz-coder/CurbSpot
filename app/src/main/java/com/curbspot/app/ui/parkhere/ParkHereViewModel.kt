@@ -14,8 +14,10 @@ import com.curbspot.app.domain.logic.CurbSchedule
 import com.curbspot.app.domain.logic.Geo
 import com.curbspot.app.domain.logic.LocationSampling
 import com.curbspot.app.domain.logic.Money
+import com.curbspot.app.domain.logic.MoveByRules
 import com.curbspot.app.domain.logic.bestFix
 import com.curbspot.app.domain.model.AlternateSideRule
+import com.curbspot.app.domain.model.CurbStretch
 import com.curbspot.app.domain.model.GeoPoint
 import com.curbspot.app.domain.model.LocationFix
 import com.curbspot.app.domain.model.ParkingSession
@@ -77,6 +79,9 @@ data class ParkForm(
     val findingBlock: Boolean = false,
     val blockStreet: String = "",
     val rulesArePosted: Boolean = false,
+    /** The block's posted rules by stretch of curb; empty without sign data. */
+    val curb: List<CurbStretch> = emptyList(),
+    val hydrants: List<GeoPoint>? = null,
 ) {
     /** What will be saved as the car's position. */
     val carLocation: GeoPoint?
@@ -158,7 +163,8 @@ class ParkHereViewModel @Inject constructor(
                     it
                 } else {
                     it.copy(fromPin = false, segmentId = null, sides = emptyList(), side = null,
-                        rules = emptyList(), maxStayMinutes = null, rulesArePosted = false, oneWay = false)
+                        rules = emptyList(), maxStayMinutes = null, rulesArePosted = false, oneWay = false,
+                        curb = emptyList(), hydrants = null)
                 }
             }
             return
@@ -179,6 +185,8 @@ class ParkHereViewModel @Inject constructor(
                 // Made-up rules would set reminders for cleaning that may not exist.
                 rules = if (segment.rulesArePosted) segment.alternateSide else emptyList(),
                 rulesArePosted = segment.rulesArePosted,
+                curb = segment.curb,
+                hydrants = segment.hydrants,
                 maxStayMinutes = segment.curb.mapNotNull { it.meterHours }.minOrNull()?.times(60),
                 facingReversed = if (side == null) false else form.facingReversed,
                 turnedByDriver = side != null && form.turnedByDriver,
@@ -239,6 +247,9 @@ class ParkHereViewModel @Inject constructor(
             sides = sides,
             side = past?.side?.takeIf { it in sides } ?: recommended ?: sides.firstOrNull(),
             rules = segment?.alternateSide.orEmpty(),
+            rulesArePosted = segment?.rulesArePosted ?: false,
+            curb = segment?.curb.orEmpty(),
+            hydrants = segment?.hydrants,
             maxStayMinutes = segment?.publicParking?.maxStayMinutes
                 ?: segment?.curb?.mapNotNull { it.meterHours }?.minOrNull()?.times(60),
             durationMinutes = pastMinutes ?: 60,
@@ -318,6 +329,7 @@ class ParkHereViewModel @Inject constructor(
             return
         }
         val now: Instant = clock.instant()
+        val terms = MoveByRules.terms(form.curb, form.side)
         viewModelScope.launch {
             val id = manager.start(
                 ParkingSession(
@@ -336,11 +348,14 @@ class ParkHereViewModel @Inject constructor(
                     costCents = cents,
                     note = form.note.trim(),
                     facingReversed = form.facingReversed,
-                    cleaningWindows = if (form.side == null) {
-                        emptyList()
-                    } else {
-                        CurbSchedule.windowsFor(form.rules, form.side)
+                    cleaningWindows = when {
+                        form.side == null -> emptyList()
+                        terms != null -> terms.cleaning
+                        else -> CurbSchedule.windowsFor(form.rules, form.side)
                     },
+                    banWindows = terms?.bans.orEmpty(),
+                    timeLimits = terms?.limits.orEmpty(),
+                    signsRead = terms != null,
                 ),
             )
             if (id == null) {

@@ -92,7 +92,7 @@ class StreetRepositoryImpl @Inject constructor(
             block.sides
         } else {
             rules.stretches.groupBy { it.side }.map { (side, curb) ->
-                SideCapacity(side, curb.sumOf { it.feet } / AvailabilityEstimator.FEET_PER_SPACE)
+                SideCapacity(side, curb.sumOf { it.feet - it.hydrantFeet } / AvailabilityEstimator.FEET_PER_SPACE)
             }.sortedBy { it.side }
         }
         val segment = StreetSegment(
@@ -112,6 +112,7 @@ class StreetRepositoryImpl @Inject constructor(
             publicParking = rules.publicParking,
             sidesVerified = posted || block.sidesVerified,
             curb = rules.stretches,
+            hydrants = rules.hydrants,
         )
         val estimate = AvailabilityEstimator.estimate(
             segment = segment,

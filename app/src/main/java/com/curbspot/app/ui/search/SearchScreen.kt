@@ -377,7 +377,7 @@ private fun DestinationCard(
             }
         }
         if (!report.segment.sidesVerified) UnverifiedSidesNote()
-        if (report.segment.rulesArePosted) PostedRulesNote(report.segment.hasUnreadSigns)
+        if (report.segment.rulesArePosted) PostedRulesNote(report.segment.hasUnreadSigns, report.segment.hydrants != null)
         if (report.segment.alternateSide.isNotEmpty()) {
             val recommended = destination.recommendedSide
             Surface(

@@ -40,6 +40,7 @@ data class CurbRules(
     val publicParking: PublicParking?,
     /** Set only when the rules come from real sign data. */
     val stretches: List<CurbStretch> = emptyList(),
+    val hydrants: List<GeoPoint>? = null,
 )
 
 data class RoadAttributes(val speedLimitMph: Int, val speedBumps: Int)
