@@ -81,6 +81,14 @@ fun openInMaps(context: Context, point: GeoPoint, label: String) {
     Toast.makeText(context, "No map app is installed", Toast.LENGTH_LONG).show()
 }
 
+/** Offers [text] to whichever apps can send it: messages, WhatsApp, email and so on. */
+fun shareText(context: Context, text: String) {
+    val send = Intent(Intent.ACTION_SEND)
+        .setType("text/plain")
+        .putExtra(Intent.EXTRA_TEXT, text)
+    context.startActivity(Intent.createChooser(send, "Share parking spot"))
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScreenBar(

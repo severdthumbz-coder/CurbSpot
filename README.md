@@ -118,8 +118,11 @@ observed data.
   falling back to the Manhattan grid. When neither works, the app says the side names are unconfirmed.
 - **Car position:** Park Here listens to GPS for up to 8 seconds, keeps the most accurate reading and
   lets you move the pin. History keeps each spot with a note and an optional photo.
-- **Vehicle picture:** choose one on the Vehicle tab to replace the plain marker. It is drawn from
-  the front or back to match its direction. "Turn it around" corrects it.
+- **Vehicle picture:** choose one on the Vehicle tab to replace the plain marker. Within 30 degrees of
+  up, down, left or right it uses the straight drawing, tilted onto the street; otherwise an angled
+  one. "Turn it around" corrects it.
+- **Sharing:** "Share location" on the parked car or a history entry sends the address, a Google Maps
+  link, the times and your note through any app that accepts text.
 - **One-way streets (New York City, real data):** zoomed-in maps show faint traffic arrows from the
   NYC Street Centerline on NYC Open Data, and Park Here faces the vehicle with the traffic. The area
   being viewed is sent to that service. Elsewhere two-way traffic is assumed.

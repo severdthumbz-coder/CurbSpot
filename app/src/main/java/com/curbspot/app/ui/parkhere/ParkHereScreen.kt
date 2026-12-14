@@ -45,6 +45,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.curbspot.app.domain.logic.CurbSchedule
 import com.curbspot.app.domain.logic.Money
+import com.curbspot.app.domain.logic.ShareMessage
 import com.curbspot.app.domain.model.ParkingSession
 import com.curbspot.app.ui.components.CURB_ZOOM
 import com.curbspot.app.ui.components.Loading
@@ -58,6 +59,7 @@ import com.curbspot.app.ui.components.WarningCard
 import com.curbspot.app.ui.components.formatDateTime
 import com.curbspot.app.ui.components.formatMinutes
 import com.curbspot.app.ui.components.openInMaps
+import com.curbspot.app.ui.components.shareText
 import com.curbspot.app.ui.permissions.ExactAlarmCard
 import com.curbspot.app.ui.permissions.NotificationPermissionCard
 import com.curbspot.app.ui.permissions.rememberLocationRequest
@@ -352,6 +354,7 @@ private fun ActiveSession(session: ParkingSession, viewModel: ParkHereViewModel)
             OutlinedButton(onClick = { viewModel.turnAround(session) }) { Text("Turn it around") }
         }
         Button(onClick = { openInMaps(context, session.location, "My car") }) { Text("Navigate to my car") }
+        OutlinedButton(onClick = { shareText(context, ShareMessage.parked(session)) }) { Text("Share location") }
     }
 
     Button(onClick = { confirmEnd = true }, modifier = Modifier.fillMaxWidth()) { Text("End parking") }

@@ -48,6 +48,7 @@ import com.curbspot.app.domain.logic.HistoryQuery
 import com.curbspot.app.domain.logic.HistoryRange
 import com.curbspot.app.domain.logic.HistorySort
 import com.curbspot.app.domain.logic.Money
+import com.curbspot.app.domain.logic.ShareMessage
 import com.curbspot.app.domain.logic.SpendPoint
 import com.curbspot.app.domain.logic.SpendSummary
 import com.curbspot.app.domain.model.City
@@ -63,6 +64,7 @@ import com.curbspot.app.ui.components.Section
 import com.curbspot.app.ui.components.formatDateTime
 import com.curbspot.app.ui.components.formatMinutes
 import com.curbspot.app.ui.components.openInMaps
+import com.curbspot.app.ui.components.shareText
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Clock
 import java.time.Duration
@@ -296,6 +298,9 @@ private fun SessionDialog(
                 )
                 OutlinedButton(onClick = { openInMaps(context, session.location, session.address) }) {
                     Text("Open in Maps")
+                }
+                OutlinedButton(onClick = { shareText(context, ShareMessage.parked(session)) }) {
+                    Text("Share location")
                 }
                 NoteAndPhoto(session, onSaveNote, onPhoto)
                 OutlinedTextField(

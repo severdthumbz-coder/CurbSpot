@@ -24,8 +24,7 @@ private const val VEHICLE_DP = 64
 private const val ARROW_DP = 96
 
 /**
- * The vehicle picture, seen from the front or back as its direction needs, with an arrow ahead of
- * it giving the exact heading.
+ * The vehicle picture drawn for its direction, with an arrow ahead of it giving the exact heading.
  */
 @Composable
 @GoogleMapComposable
@@ -38,8 +37,9 @@ fun VehicleMarker(
 ) {
     val context = LocalContext.current
     val position = LatLng(point.lat, point.lng)
-    val view = heading?.let(VehicleFacing::view) ?: VehicleFacing.View(rear = false, mirrored = false)
-    val picture = remember(type, view) { vehicleBitmap(context, type, view) }
+    val view = heading?.let(VehicleFacing::view) ?: VehicleFacing.View(VehicleFacing.Pose.ANGLED_FRONT)
+    // Tilting is done by the marker, so a small change of heading does not redraw the bitmap.
+    val picture = remember(type, view.pose, view.mirrored) { vehicleBitmap(context, type, view) }
     if (heading != null) {
         val arrow = remember { arrowBitmap(context) }
         Marker(
@@ -57,6 +57,7 @@ fun VehicleMarker(
         title = title,
         icon = BitmapDescriptorFactory.fromBitmap(picture),
         anchor = Offset(0.5f, 0.5f),
+        rotation = view.tilt,
         zIndex = 3f,
         onClick = { onClick() },
     )
@@ -64,7 +65,7 @@ fun VehicleMarker(
 
 private fun vehicleBitmap(context: Context, type: VehicleType, view: VehicleFacing.View): Bitmap {
     val size = (VEHICLE_DP * context.resources.displayMetrics.density).toInt()
-    val source = BitmapFactory.decodeResource(context.resources, if (view.rear) type.rearPicture else type.picture)
+    val source = BitmapFactory.decodeResource(context.resources, type.pictureFor(view.pose))
     val scaled = Bitmap.createScaledBitmap(source, size, size, true)
     if (!view.mirrored) return scaled
     val flip = Matrix().apply { preScale(-1f, 1f) }

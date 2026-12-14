@@ -31,15 +31,43 @@ object VehicleFacing {
         return if (reversed) (along + 180) % 360 else along
     }
 
-    /** Which drawing to use: the front view faces down-left, the rear view up-right. */
-    data class View(val rear: Boolean, val mirrored: Boolean)
+    /**
+     * The drawings. The angled front view faces down-left and the angled rear view up-right; [UP]
+     * is seen from behind, [DOWN] head on, and [SIDE] faces right.
+     */
+    enum class Pose { ANGLED_FRONT, ANGLED_REAR, UP, DOWN, SIDE }
 
+    /** [tilt] turns the drawing clockwise, in degrees, so that it lines up with the street. */
+    data class View(val pose: Pose, val mirrored: Boolean = false, val tilt: Float = 0f)
+
+    /**
+     * A heading within [STRAIGHT_DEGREES] of up, down, left or right uses the straight drawing,
+     * tilted to match. That takes in the Manhattan grid, 29 degrees off the compass. Anything
+     * closer to a diagonal uses an angled drawing.
+     */
     fun view(heading: Double): View {
-        val radians = heading * PI / 180
-        val rear = cos(radians) > 0.01
+        val turned = heading.mod(360.0)
+        val quarter = (turned / 90).roundToInt()
+        val off = turned - quarter * 90
+        if (abs(off) <= STRAIGHT_DEGREES) {
+            val tilt = off.toFloat()
+            return when (quarter.mod(4)) {
+                0 -> View(Pose.UP, tilt = tilt)
+                1 -> View(Pose.SIDE, tilt = tilt)
+                2 -> View(Pose.DOWN, tilt = tilt)
+                else -> View(Pose.SIDE, mirrored = true, tilt = tilt)
+            }
+        }
+        val radians = turned * PI / 180
         val east = sin(radians)
-        return View(rear, if (rear) east < -0.01 else east > 0.01)
+        return if (cos(radians) > 0) {
+            View(Pose.ANGLED_REAR, mirrored = east < 0)
+        } else {
+            View(Pose.ANGLED_FRONT, mirrored = east > 0)
+        }
     }
+
+    private const val STRAIGHT_DEGREES = 30.0
 
     /**
      * Whether the two-way assumption has to be turned around to follow [travel], the direction of

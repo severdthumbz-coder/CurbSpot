@@ -1,5 +1,9 @@
 package com.curbspot.app
 
+import org.junit.Assert.assertFalse
+import com.curbspot.app.domain.logic.VehicleFacing.View
+import com.curbspot.app.domain.logic.VehicleFacing.Pose
+import com.curbspot.app.domain.logic.ShareMessage
 import com.curbspot.app.domain.model.OneWayStreet
 import com.curbspot.app.domain.logic.TrafficArrows
 import com.curbspot.app.domain.logic.VehicleFacing
@@ -331,13 +335,46 @@ class DomainTest {
         val avenue = "gen|nyc|40.77000|-73.98000|Amsterdam Avenue|destination block|29"
         assertEquals(29.0, VehicleFacing.heading(StreetSide.EAST, avenue, false), 0.0)
         assertEquals(209.0, VehicleFacing.heading(StreetSide.WEST, avenue, false), 0.0)
-        // Front art faces down-left, rear art up-right; each is mirrored for the other diagonal.
-        assertEquals(VehicleFacing.View(rear = false, mirrored = false), VehicleFacing.view(209.0))
-        assertEquals(VehicleFacing.View(rear = false, mirrored = true), VehicleFacing.view(119.0))
-        assertEquals(VehicleFacing.View(rear = true, mirrored = false), VehicleFacing.view(29.0))
-        assertEquals(VehicleFacing.View(rear = true, mirrored = true), VehicleFacing.view(299.0))
         assertEquals("north-west", VehicleFacing.compass(299.0))
         assertEquals("north", VehicleFacing.compass(359.0))
+    }
+
+    @Test fun `the drawing follows the heading`() {
+        fun view(heading: Double) = VehicleFacing.view(heading)
+        assertEquals(View(Pose.UP), view(0.0))
+        assertEquals(View(Pose.SIDE), view(90.0))
+        assertEquals(View(Pose.DOWN), view(180.0))
+        assertEquals(View(Pose.SIDE, mirrored = true), view(270.0))
+        // The Manhattan grid uses the straight drawings, tilted onto the street.
+        assertEquals(View(Pose.UP, tilt = 29f), view(29.0))
+        assertEquals(View(Pose.SIDE, tilt = 29f), view(119.0))
+        assertEquals(View(Pose.DOWN, tilt = 29f), view(209.0))
+        assertEquals(View(Pose.SIDE, mirrored = true, tilt = 29f), view(299.0))
+        assertEquals(View(Pose.UP, tilt = -10f), view(350.0))
+        // Near a diagonal the angled drawings are used.
+        assertEquals(View(Pose.ANGLED_REAR), view(45.0))
+        assertEquals(View(Pose.ANGLED_FRONT, mirrored = true), view(135.0))
+        assertEquals(View(Pose.ANGLED_FRONT), view(225.0))
+        assertEquals(View(Pose.ANGLED_REAR, mirrored = true), view(315.0))
+    }
+
+    @Test fun `a shared spot says where and until when`() {
+        val start = Instant.parse("2026-12-13T23:00:00Z")
+        val session = ParkingSession(
+            segmentId = null, cityId = "nyc", address = "West 72nd Street", location = GeoPoint(40.7776, -73.979),
+            accuracyMeters = null, side = StreetSide.NORTH, parkingZoneId = null, timeZoneId = "America/New_York",
+            startedAt = start, expectedEndAt = start.plusSeconds(3600), endedAt = null, costCents = 0,
+            cleaningWindows = emptyList(), note = "by the bank",
+        )
+        assertEquals(
+            "My car is parked at West 72nd Street (north side)\n" +
+                "https://www.google.com/maps/search/?api=1&query=40.777600,-73.979000\n" +
+                "Parked Sun, Dec 13, 6:00 PM\nExpected until Sun, Dec 13, 7:00 PM\nNote: by the bank",
+            ShareMessage.parked(session),
+        )
+        val ended = ShareMessage.parked(session.copy(endedAt = start.plusSeconds(60), note = ""))
+        assertTrue(ended.startsWith("I parked at"))
+        assertFalse(ended.contains("Expected"))
     }
 
     @Test fun `one-way data gives arrows and turns parked vehicles`() {
