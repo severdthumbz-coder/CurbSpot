@@ -15,6 +15,14 @@ import com.curbspot.app.domain.repository.GeocodingRepository
 import com.curbspot.app.domain.repository.LocationRepository
 import com.curbspot.app.domain.repository.SettingsRepository
 import com.curbspot.app.domain.repository.StreetRepository
+import com.curbspot.app.domain.HeadingTracker
+import com.curbspot.app.domain.SearchRequests
+import com.curbspot.app.domain.model.Destination
+import com.curbspot.app.domain.model.SavedPlace
+import com.curbspot.app.domain.model.SearchTarget
+import com.curbspot.app.domain.model.Trip
+import com.curbspot.app.domain.repository.SavedPlacesRepository
+import com.curbspot.app.domain.repository.TrafficDirectionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Clock
 import java.time.ZoneId
@@ -23,6 +31,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -31,6 +40,8 @@ data class DestinationResult(
     val label: String,
     val report: StreetReport,
     val recommendedSide: StreetSide?,
+    /** The address itself, or null when the search matched only a street name. */
+    val point: GeoPoint? = null,
 )
 
 data class SearchState(
@@ -43,6 +54,10 @@ data class SearchState(
     val destination: DestinationResult? = null,
     val loading: Boolean = false,
     val message: String? = null,
+    val places: List<SavedPlace> = emptyList(),
+    val trip: Trip? = null,
+    /** The map keeps the driver in view until they move it themselves. */
+    val following: Boolean = false,
 )
 
 @HiltViewModel
@@ -52,6 +67,10 @@ class SearchViewModel @Inject constructor(
     private val location: LocationRepository,
     private val settings: SettingsRepository,
     private val clock: Clock,
+    private val traffic: TrafficDirectionRepository,
+    private val savedPlaces: SavedPlacesRepository,
+    private val requests: SearchRequests,
+    private val tracker: HeadingTracker,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -60,6 +79,9 @@ class SearchViewModel @Inject constructor(
     val state = _state.asStateFlow()
 
     private var searchJob: Job? = null
+
+    /** A saved address waiting for its city to be selected. */
+    private var queued: SearchTarget? = null
 
     init {
         viewModelScope.launch {
@@ -77,11 +99,106 @@ class SearchViewModel @Inject constructor(
                     )
                 }
                 refresh()
-                // Don't yank the map back to the user after they pick a different city.
-                locate(evenOutsideCity = first)
+                val target = queued?.takeIf { waiting -> waiting.cityId == id }
+                if (target != null) {
+                    queued = null
+                    show(target)
+                } else {
+                    // Don't yank the map back to the user after they pick a different city.
+                    locate(evenOutsideCity = first)
+                }
                 first = false
             }
         }
+        viewModelScope.launch {
+            savedPlaces.places.collect { places -> _state.update { it.copy(places = places) } }
+        }
+        viewModelScope.launch {
+            requests.pending.filterNotNull().collect { target ->
+                requests.pending.value = null
+                show(target)
+            }
+        }
+        viewModelScope.launch {
+            tracker.trip.collect { trip ->
+                _state.update {
+                    it.copy(
+                        trip = trip,
+                        userLocation = trip?.position ?: it.userLocation,
+                        following = trip != null && (it.following || it.trip == null),
+                    )
+                }
+            }
+        }
+    }
+
+    /** Shows parking around a saved address, changing city first if it is in another one. */
+    fun show(target: SearchTarget) {
+        if (target.cityId != _state.value.city.id) {
+            queued = target
+            selectCity(target.cityId)
+            return
+        }
+        val city = _state.value.city
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            _state.update { it.copy(loading = true, message = null, query = target.label) }
+            val street = geocoding.streetAt(target.location, city)
+            showAround(city, target.location, target.label, street?.streetName, street?.streetBearing)
+        }
+    }
+
+    /** Sets off for the searched destination. The screen starts the service that follows the drive. */
+    fun headThere(): Boolean {
+        val current = _state.value
+        val destination = current.destination ?: return false
+        val others = current.reports.map { it.segment.id }.filterNot { it == destination.report.segment.id }
+        tracker.start(
+            Destination(
+                cityId = current.city.id,
+                label = destination.label,
+                location = destination.point ?: destination.report.segment.location,
+                segmentIds = listOf(destination.report.segment.id) + others,
+            ),
+        )
+        _state.update { it.copy(trip = tracker.trip.value, following = true) }
+        return true
+    }
+
+    fun stopHeading() = tracker.stop()
+
+    fun setFollowing(following: Boolean) = _state.update { it.copy(following = following && it.trip != null) }
+
+    /** Parking is on the street, so the blocks are placed there and the pin stays on the building. */
+    private suspend fun showAround(
+        city: City,
+        point: GeoPoint,
+        label: String,
+        streetName: String?,
+        streetBearing: Double?,
+    ) {
+        val curb = traffic.curbPoint(point, streetBearing) ?: point
+        val reports = streets.search(city.id, curb, streetName ?: "Nearby street", streetBearing)
+        showReports(city, reports, label, point)
+    }
+
+    private suspend fun showReports(city: City, reports: List<StreetReport>, label: String, point: GeoPoint?) {
+        val first = reports.firstOrNull()
+        if (first == null) {
+            _state.update { it.copy(loading = false, message = "Couldn't find that address in ${city.name}.") }
+            return
+        }
+        val side = recommend(first, city)
+        _state.update {
+            it.copy(
+                loading = false,
+                reports = reports,
+                destination = DestinationResult(label, first, side, point),
+                cameraTarget = point ?: first.segment.location,
+                following = false,
+            )
+        }
+        sampleUserLocation()
     }
 
     fun onQueryChange(value: String) = _state.update { it.copy(query = value) }
@@ -117,34 +234,12 @@ class SearchViewModel @Inject constructor(
         searchJob = viewModelScope.launch {
             _state.update { it.copy(loading = true, message = null) }
             val place = geocoding.find(query, city)
-            val reports: List<StreetReport>
-            val label: String
             if (place != null) {
-                reports = streets.search(
-                    city.id, place.location, place.streetName ?: "Nearby street", place.streetBearing,
-                )
-                label = place.label
+                showAround(city, place.location, place.label, place.streetName, place.streetBearing)
             } else {
                 val match = streets.findStreet(city.id, query)
-                reports = listOfNotNull(match)
-                label = match?.segment?.streetName.orEmpty()
+                showReports(city, listOfNotNull(match), match?.segment?.streetName.orEmpty(), null)
             }
-            val first = reports.firstOrNull()
-            if (first == null) {
-                _state.update {
-                    it.copy(loading = false, message = "Couldn't find that address in ${city.name}.")
-                }
-                return@launch
-            }
-            _state.update {
-                it.copy(
-                    loading = false,
-                    reports = reports,
-                    destination = DestinationResult(label, first, recommend(first, city)),
-                    cameraTarget = first.segment.location,
-                )
-            }
-            sampleUserLocation()
         }
     }
 

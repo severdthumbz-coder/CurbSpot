@@ -97,7 +97,11 @@ fun AppRoot(pendingRoute: String?, onRouteHandled: () -> Unit) {
 
     LaunchedEffect(pendingRoute) {
         if (pendingRoute != null) {
-            nav.navigate(pendingRoute) { launchSingleTop = true }
+            if (pendingRoute == Routes.SEARCH) {
+                nav.openTab(pendingRoute)
+            } else {
+                nav.navigate(pendingRoute) { launchSingleTop = true }
+            }
             onRouteHandled()
         }
     }
@@ -142,6 +146,7 @@ fun AppRoot(pendingRoute: String?, onRouteHandled: () -> Unit) {
             composable(Routes.FAVORITES) {
                 FavoritesScreen(
                     onOpenSpot = { id, label -> nav.navigate(Routes.spot(id, label)) },
+                    onFindParking = { nav.openTab(Routes.SEARCH) },
                 )
             }
             composable(Routes.VEHICLE) { VehicleScreen() }

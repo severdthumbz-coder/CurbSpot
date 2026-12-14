@@ -1,5 +1,11 @@
 package com.curbspot.app
 
+import com.curbspot.app.domain.model.VehicleType
+import com.curbspot.app.domain.repository.GeocodingRepository
+import com.curbspot.app.domain.repository.FavoritesRepository
+import com.curbspot.app.domain.model.Place
+import com.curbspot.app.domain.model.Favorite
+import com.curbspot.app.domain.PlaceholderNameRepair
 import com.curbspot.app.domain.ParkingSessionManager
 import com.curbspot.app.domain.model.AppSettings
 import com.curbspot.app.domain.model.City
@@ -74,11 +80,12 @@ class SessionManagerTest {
         override suspend fun setLeadTimes(cleaningMinutes: Int, expiryMinutes: Int) = Unit
         override suspend fun setNearbyAlerts(enabled: Boolean) = Unit
         override suspend fun setCarDevice(address: String?, name: String?) = Unit
+        override suspend fun setVehicleType(type: VehicleType?) = Unit
     }
 
     private object Streets : StreetRepository {
         override fun cities(): List<City> = emptyList()
-        override fun city(cityId: String): City = error("unused")
+        override fun city(cityId: String) = City(cityId, "New York", GeoPoint(40.0, -74.0), "America/New_York")
         override suspend fun search(cityId: String, destination: GeoPoint, streetName: String?, streetBearing: Double?) =
             emptyList<StreetReport>()
         override suspend fun nearby(cityId: String, center: GeoPoint) = emptyList<StreetReport>()
@@ -139,5 +146,35 @@ class SessionManagerTest {
         assertNull(scheduler.expiry)
         assertNull(sessions.activeNow())
         assertEquals(725L, sessions.get(id)!!.costCents)
+    }
+
+    @Test fun `saved placeholder names are replaced once the street is known`() = runBlocking {
+        val id = manager.start(draft.copy(address = "Demo street (destination block)"))!!
+        val saved = MutableStateFlow(listOf(Favorite(1, null, "nyc", "Demo street (sample)", draft.location, now)))
+        val favorites = object : FavoritesRepository {
+            override val favorites = saved
+            override suspend fun get(id: Long) = saved.value.firstOrNull { it.id == id }
+            override suspend fun add(favorite: Favorite): Long {
+                saved.value = saved.value.filterNot { it.id == favorite.id } + favorite
+                return favorite.id
+            }
+            override suspend fun remove(id: Long) = Unit
+            override suspend fun markAlerted(id: Long, at: Instant) = Unit
+        }
+        var street: String? = null
+        val geocoder = object : GeocodingRepository {
+            override suspend fun find(query: String, city: City): Place? = null
+            override suspend fun describe(point: GeoPoint): String? = null
+            override suspend fun streetAt(point: GeoPoint, city: City) = street?.let { Place(it, point, it) }
+        }
+        val repair = PlaceholderNameRepair(sessions, favorites, Streets, geocoder, manager)
+
+        repair.run() // offline: nothing changes, so it can be retried
+        assertEquals("Demo street (destination block)", sessions.get(id)!!.address)
+
+        street = "Pulaski Street"
+        repair.run()
+        assertEquals("Pulaski Street (destination block)", sessions.get(id)!!.address)
+        assertEquals("Pulaski Street (sample)", saved.value.single().label)
     }
 }

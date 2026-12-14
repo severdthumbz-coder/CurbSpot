@@ -1,11 +1,15 @@
 package com.curbspot.app.domain.repository
 
+import com.curbspot.app.domain.model.OneWayStreet
+import com.curbspot.app.domain.model.VehicleType
 import com.curbspot.app.domain.model.AppSettings
 import com.curbspot.app.domain.model.City
 import com.curbspot.app.domain.model.Favorite
 import com.curbspot.app.domain.model.GeoPoint
 import com.curbspot.app.domain.model.LocationFix
 import com.curbspot.app.domain.model.ParkingSession
+import com.curbspot.app.domain.model.PlaceKind
+import com.curbspot.app.domain.model.SavedPlace
 import com.curbspot.app.domain.model.Place
 import com.curbspot.app.domain.model.StreetReport
 import com.curbspot.app.domain.model.ThemeMode
@@ -69,6 +73,25 @@ interface SettingsRepository {
     suspend fun setLeadTimes(cleaningMinutes: Int, expiryMinutes: Int)
     suspend fun setNearbyAlerts(enabled: Boolean)
     suspend fun setCarDevice(address: String?, name: String?)
+    suspend fun setVehicleType(type: VehicleType?)
+}
+
+interface SavedPlacesRepository {
+    /** Home then Work, leaving out whichever is not set. */
+    val places: Flow<List<SavedPlace>>
+    suspend fun save(place: SavedPlace)
+    suspend fun clear(kind: PlaceKind)
+}
+
+interface TrafficDirectionRepository {
+    /** One-way streets near [center]. Empty where there is no data or no connection. */
+    suspend fun oneWayStreets(center: GeoPoint, radiusMeters: Int): List<OneWayStreet>
+
+    /**
+     * The point on the street nearest to an address, preferring a street running along [axis].
+     * Null where there is no data or no connection.
+     */
+    suspend fun curbPoint(point: GeoPoint, axis: Double?): GeoPoint?
 }
 
 interface GeocodingRepository {

@@ -7,6 +7,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -22,10 +27,12 @@ import com.curbspot.app.domain.logic.AvailabilityEstimator
 import com.curbspot.app.domain.model.GeoPoint
 import com.curbspot.app.domain.model.StreetReport
 import com.curbspot.app.ui.theme.LocalDarkTheme
+import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MapStyleOptions
+import com.google.maps.android.compose.CameraMoveStartedReason
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
@@ -45,7 +52,7 @@ private const val NIGHT_STYLE = """[
 private fun GeoPoint.toLatLng() = LatLng(lat, lng)
 
 /** A saved location drawn on the map. */
-data class MapPin(val id: Long, val point: GeoPoint, val title: String)
+data class MapPin(val id: Long, val point: GeoPoint, val title: String, val heading: Double? = null)
 
 /**
  * @param target where the camera points; it moves only when this value changes.
@@ -64,16 +71,47 @@ fun ParkingMap(
     pins: List<MapPin> = emptyList(),
     onPinClick: (Long) -> Unit = {},
     zoom: Float = ZOOM,
+    carHeading: Double? = null,
+    destination: GeoPoint? = null,
+    destinationTitle: String = "",
+    /** While set, the map moves with this point, until the driver drags it away. */
+    follow: GeoPoint? = null,
+    onUserPan: () -> Unit = {},
+    /** While driving, the chosen vehicle stands in for the pushpin and points this way. */
+    driving: Boolean = false,
+    userHeading: Double? = null,
 ) {
     val context = LocalContext.current
     val dark = LocalDarkTheme.current
+    val vehicle = LocalVehicleType.current
     val camera = rememberCameraPositionState {
         position = CameraPosition.fromLatLngZoom(target.toLatLng(), zoom)
     }
     LaunchedEffect(target) {
         camera.position = CameraPosition.fromLatLngZoom(target.toLatLng(), zoom)
     }
+    var wasFollowing by remember { mutableStateOf(false) }
+    LaunchedEffect(follow) {
+        if (follow == null) {
+            wasFollowing = false
+            return@LaunchedEffect
+        }
+        // Zoom in once on setting off, then leave the zoom as the driver has it.
+        val update = if (wasFollowing) {
+            CameraUpdateFactory.newLatLng(follow.toLatLng())
+        } else {
+            CameraUpdateFactory.newLatLngZoom(follow.toLatLng(), FOLLOW_ZOOM)
+        }
+        wasFollowing = true
+        camera.animate(update, FOLLOW_MILLIS)
+    }
+    val panned by rememberUpdatedState(onUserPan)
+    LaunchedEffect(camera) {
+        snapshotFlow { camera.isMoving && camera.cameraMoveStartedReason == CameraMoveStartedReason.GESTURE }
+            .collect { if (it) panned() }
+    }
     val pin = remember { ContextCompat.getDrawable(context, R.drawable.ic_pushpin)!!.toBitmap() }
+    val flag = remember { ContextCompat.getDrawable(context, R.drawable.ic_destination)!!.toBitmap() }
 
     Box(modifier) {
         GoogleMap(
@@ -86,8 +124,11 @@ fun ParkingMap(
                 zoomGesturesEnabled = interactive,
                 myLocationButtonEnabled = false,
                 mapToolbarEnabled = false,
+                // The vehicle picture is drawn for a north-up map.
+                rotationGesturesEnabled = interactive && vehicle == null,
             ),
         ) {
+            TrafficArrowLayer(camera)
             reports.forEach { report ->
                 val spots = report.estimate.totalSpots
                 Marker(
@@ -103,7 +144,12 @@ fun ParkingMap(
             }
             pins.forEach { savedPin ->
                 key(savedPin.id) {
-                    Marker(
+                    if (vehicle != null) {
+                        VehicleMarker(savedPin.point, vehicle, savedPin.heading, savedPin.title) {
+                            onPinClick(savedPin.id)
+                            true
+                        }
+                    } else Marker(
                         state = rememberUpdatedMarkerState(position = savedPin.point.toLatLng()),
                         title = savedPin.title,
                         icon = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_AZURE),
@@ -114,7 +160,18 @@ fun ParkingMap(
                     )
                 }
             }
-            if (userLocation != null) {
+            if (destination != null) {
+                Marker(
+                    state = rememberUpdatedMarkerState(position = destination.toLatLng()),
+                    title = destinationTitle,
+                    icon = BitmapDescriptorFactory.fromBitmap(flag),
+                    anchor = Offset(0.5f, 1f),
+                    zIndex = 1f,
+                )
+            }
+            if (userLocation != null && driving && vehicle != null) {
+                VehicleMarker(userLocation, vehicle, userHeading, "You are here")
+            } else if (userLocation != null) {
                 Marker(
                     state = rememberUpdatedMarkerState(position = userLocation.toLatLng()),
                     title = "You are here",
@@ -123,7 +180,9 @@ fun ParkingMap(
                     zIndex = 2f,
                 )
             }
-            if (carLocation != null) {
+            if (carLocation != null && vehicle != null) {
+                VehicleMarker(carLocation, vehicle, carHeading, "Your vehicle")
+            } else if (carLocation != null) {
                 Marker(
                     state = rememberUpdatedMarkerState(position = carLocation.toLatLng()),
                     title = "Your car",
@@ -140,6 +199,8 @@ fun ParkingMap(
 }
 
 private const val ZOOM = 15f
+private const val FOLLOW_ZOOM = 17f
+private const val FOLLOW_MILLIS = 600
 
 /** Close enough to tell one end of a block, and one curb, from the other. */
 const val CURB_ZOOM = 19f

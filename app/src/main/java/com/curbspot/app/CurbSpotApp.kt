@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.curbspot.app.background.AppNotifier
+import com.curbspot.app.domain.PlaceholderNameRepair
 import com.curbspot.app.domain.repository.FavoritesRepository
 import com.curbspot.app.domain.repository.GeofenceController
 import com.curbspot.app.domain.repository.SettingsRepository
@@ -26,6 +27,7 @@ class CurbSpotApp : Application(), Configuration.Provider {
     @Inject lateinit var favorites: FavoritesRepository
     @Inject lateinit var settings: SettingsRepository
     @Inject lateinit var geofences: GeofenceController
+    @Inject lateinit var nameRepair: PlaceholderNameRepair
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -35,6 +37,7 @@ class CurbSpotApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         notifier.createChannels()
+        scope.launch { nameRepair.run() }
         // Keep geofences matched to the favorites list. Alert timestamps don't affect the fences.
         scope.launch {
             combine(

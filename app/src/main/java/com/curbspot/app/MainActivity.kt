@@ -1,5 +1,9 @@
 package com.curbspot.app
 
+import com.curbspot.app.ui.components.LocalTrafficDirections
+import com.curbspot.app.domain.repository.TrafficDirectionRepository
+import com.curbspot.app.ui.components.LocalVehicleType
+import androidx.compose.runtime.CompositionLocalProvider
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -42,6 +46,9 @@ class MainViewModel @Inject constructor(
     val themeMode = settings.settings.map { it.themeMode }
         .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeMode.SYSTEM)
 
+    val vehicleType = settings.settings.map { it.vehicleType }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     /** Permissions may have changed while we were away, so rebuild alarms and geofences. */
     fun onResume() {
         viewModelScope.launch {
@@ -55,6 +62,7 @@ class MainViewModel @Inject constructor(
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
+    @Inject lateinit var traffic: TrafficDirectionRepository
     private var pendingRoute by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,8 +76,14 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.DAY -> false
                 ThemeMode.NIGHT -> true
             }
+            val vehicle by viewModel.vehicleType.collectAsStateWithLifecycle()
             CurbSpotTheme(dark) {
-                AppRoot(pendingRoute = pendingRoute, onRouteHandled = { pendingRoute = null })
+                CompositionLocalProvider(
+                    LocalVehicleType provides vehicle,
+                    LocalTrafficDirections provides traffic,
+                ) {
+                    AppRoot(pendingRoute = pendingRoute, onRouteHandled = { pendingRoute = null })
+                }
             }
         }
     }
@@ -87,10 +101,12 @@ class MainActivity : ComponentActivity() {
 
     private fun routeFrom(intent: Intent): String? {
         intent.getStringExtra(AppNotifier.PARKING_ROUTE_SEGMENT)?.let { return Routes.spot(it) }
+        if (intent.hasExtra(EXTRA_OPEN_SEARCH)) return Routes.SEARCH
         return if (intent.getBooleanExtra(EXTRA_OPEN_PARKING, false)) Routes.park() else null
     }
 
     companion object {
         const val EXTRA_OPEN_PARKING = "open_parking"
+        const val EXTRA_OPEN_SEARCH = "open_search"
     }
 }

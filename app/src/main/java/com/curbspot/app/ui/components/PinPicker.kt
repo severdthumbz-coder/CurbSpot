@@ -1,5 +1,7 @@
 package com.curbspot.app.ui.components
 
+import com.curbspot.app.domain.logic.VehicleFacing
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,7 +45,13 @@ import com.google.maps.android.compose.rememberCameraPositionState
  * middle and the map moves under it.
  */
 @Composable
-fun PinPickerDialog(start: GeoPoint, onPick: (GeoPoint) -> Unit, onDismiss: () -> Unit) {
+fun PinPickerDialog(
+    start: GeoPoint,
+    onPick: (GeoPoint) -> Unit,
+    onDismiss: () -> Unit,
+    heading: Double? = null,
+) {
+    val vehicle = LocalVehicleType.current
     var satellite by rememberSaveable { mutableStateOf(false) }
     val camera = rememberCameraPositionState {
         position = CameraPosition.fromLatLngZoom(LatLng(start.lat, start.lng), CURB_ZOOM)
@@ -64,14 +72,28 @@ fun PinPickerDialog(start: GeoPoint, onPick: (GeoPoint) -> Unit, onDismiss: () -
                         modifier = Modifier.fillMaxSize(),
                         cameraPositionState = camera,
                         properties = MapProperties(mapType = if (satellite) MapType.HYBRID else MapType.NORMAL),
-                        uiSettings = MapUiSettings(mapToolbarEnabled = false, myLocationButtonEnabled = false),
-                    )
-                    // Lifted by half its height so the tip marks the centre of the map.
-                    Image(
-                        painterResource(R.drawable.ic_pushpin),
-                        contentDescription = "Your car",
-                        modifier = Modifier.align(Alignment.Center).size(48.dp).offset(y = (-24).dp),
-                    )
+                        uiSettings = MapUiSettings(
+                            mapToolbarEnabled = false,
+                            myLocationButtonEnabled = false,
+                            rotationGesturesEnabled = vehicle == null,
+                        ),
+                    ) { TrafficArrowLayer(camera) }
+                    if (vehicle == null) {
+                        // Lifted by half its height so the tip marks the centre of the map.
+                        Image(
+                            painterResource(R.drawable.ic_pushpin),
+                            contentDescription = "Your car",
+                            modifier = Modifier.align(Alignment.Center).size(48.dp).offset(y = (-24).dp),
+                        )
+                    } else {
+                        val view = heading?.let(VehicleFacing::view)
+                        Image(
+                            painterResource(if (view?.rear == true) vehicle.rearPicture else vehicle.picture),
+                            contentDescription = "Your vehicle",
+                            modifier = Modifier.align(Alignment.Center).size(72.dp)
+                                .graphicsLayer { scaleX = if (view?.mirrored == true) -1f else 1f },
+                        )
+                    }
                 }
                 Row(
                     Modifier.fillMaxWidth().padding(16.dp),

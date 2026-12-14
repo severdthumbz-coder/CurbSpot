@@ -1,5 +1,23 @@
 package com.curbspot.app.ui.vehicle
 
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.SharingStarted
+import com.curbspot.app.ui.components.picture
+import com.curbspot.app.domain.repository.SettingsRepository
+import com.curbspot.app.domain.model.VehicleType
+import com.curbspot.app.R
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Surface
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,7 +69,15 @@ data class VehicleForm(
 @HiltViewModel
 class VehicleViewModel @Inject constructor(
     private val repository: VehicleRepository,
+    private val settings: SettingsRepository,
 ) : ViewModel() {
+
+    val mapPicture = settings.settings.map { it.vehicleType }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun choosePicture(type: VehicleType?) {
+        viewModelScope.launch { settings.setVehicleType(type) }
+    }
 
     private val _form = MutableStateFlow(VehicleForm())
     val form = _form.asStateFlow()
@@ -128,9 +154,44 @@ private fun Field(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MapPicturePicker(selected: VehicleType?, onSelect: (VehicleType?) -> Unit) {
+    Text("Picture on the map", style = MaterialTheme.typography.titleMedium)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        (listOf<VehicleType?>(null) + VehicleType.entries).forEach { type ->
+            val chosen = type == selected
+            val label = type?.label ?: "Plain pin"
+            Surface(
+                selected = chosen,
+                onClick = { onSelect(type) },
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(
+                    if (chosen) 3.dp else 1.dp,
+                    if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                ),
+                modifier = Modifier.width(104.dp),
+            ) {
+                Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Image(
+                        painterResource(type?.picture ?: R.drawable.ic_pushpin),
+                        contentDescription = null,
+                        modifier = Modifier.size(72.dp),
+                    )
+                    Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun VehicleScreen(viewModel: VehicleViewModel = hiltViewModel()) {
     val form by viewModel.form.collectAsStateWithLifecycle()
+    val picture by viewModel.mapPicture.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenBar("My Vehicle")
@@ -138,6 +199,7 @@ fun VehicleScreen(viewModel: VehicleViewModel = hiltViewModel()) {
             Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            MapPicturePicker(picture, viewModel::choosePicture)
             Field("VIN (17 characters)", form.vin, { v -> viewModel.edit { it.copy(vin = v) } }, Capitals, form.vinError)
             Field("Make", form.make, { v -> viewModel.edit { it.copy(make = v) } })
             Field("Model", form.model, { v -> viewModel.edit { it.copy(model = v) } })

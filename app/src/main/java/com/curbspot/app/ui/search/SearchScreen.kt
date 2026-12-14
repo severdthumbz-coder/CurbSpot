@@ -19,11 +19,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
@@ -38,10 +40,13 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,7 +56,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -59,8 +66,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.curbspot.app.background.HeadingService
+import com.curbspot.app.domain.logic.Approach
 import com.curbspot.app.domain.logic.CurbSchedule
 import com.curbspot.app.domain.model.GeoPoint
+import com.curbspot.app.domain.model.PlaceKind
+import com.curbspot.app.domain.model.SearchTarget
 import com.curbspot.app.domain.model.ThemeMode
 import com.curbspot.app.ui.components.DemoDataNotice
 import com.curbspot.app.ui.components.ParkingMap
@@ -69,7 +80,9 @@ import com.curbspot.app.ui.components.Section
 import com.curbspot.app.ui.components.SpotBadge
 import com.curbspot.app.ui.components.UnverifiedSidesNote
 import com.curbspot.app.ui.components.chanceLabel
+import com.curbspot.app.ui.components.openInMaps
 import com.curbspot.app.ui.permissions.rememberLocationRequest
+import com.curbspot.app.ui.permissions.rememberNotificationRequest
 import com.curbspot.app.ui.permissions.rememberPermissionStatus
 import com.curbspot.app.ui.theme.LocalDarkTheme
 import kotlinx.coroutines.delay
@@ -90,6 +103,20 @@ fun SearchScreen(
     val requestLocation = rememberLocationRequest { granted ->
         refreshPermissions()
         if (granted) viewModel.locate()
+    }
+    val context = LocalContext.current
+    val startHeading = rememberNotificationRequest {
+        if (viewModel.headThere()) HeadingService.start(context)
+    }
+    val requestPreciseLocation = rememberLocationRequest {
+        refreshPermissions()
+    }
+    var needsPrecise by remember { mutableStateOf(false) }
+    val heading = state.trip != null
+    val view = LocalView.current
+    DisposableEffect(heading) {
+        view.keepScreenOn = heading
+        onDispose { view.keepScreenOn = false }
     }
 
     LaunchedEffect(Unit) {
@@ -155,6 +182,25 @@ fun SearchScreen(
         )
         if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
 
+        state.trip?.let { trip ->
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Heading to ${trip.destination.label}" +
+                        (trip.distanceMeters?.let { " \u2022 ${Approach.distanceText(it)}" } ?: ""),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                )
+                if (!state.following) {
+                    TextButton(onClick = { viewModel.setFollowing(true) }) { Text("Follow me") }
+                }
+                TextButton(onClick = viewModel::stopHeading) { Text("Stop") }
+            }
+        }
+
         Box(Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp)) {
             ParkingMap(
                 target = state.cameraTarget,
@@ -162,6 +208,12 @@ fun SearchScreen(
                 userLocation = state.userLocation,
                 reports = state.reports,
                 onReportClick = { onOpenSpot(it.segment.id, null) },
+                destination = state.trip?.destination?.location ?: state.destination?.point,
+                destinationTitle = state.trip?.destination?.label ?: state.destination?.label.orEmpty(),
+                follow = state.trip?.position?.takeIf { state.following },
+                onUserPan = { viewModel.setFollowing(false) },
+                driving = state.trip != null,
+                userHeading = state.trip?.heading,
             )
         }
         DemoDataNotice()
@@ -173,6 +225,15 @@ fun SearchScreen(
         ) {
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.places.forEach { place ->
+                        ActionChip(
+                            place.kind.label,
+                            if (place.kind == PlaceKind.HOME) Icons.Default.Home else Icons.Default.Work,
+                        ) {
+                            focus.clearFocus()
+                            viewModel.show(SearchTarget(place.cityId, place.label, place.location))
+                        }
+                    }
                     ActionChip("My location", Icons.Default.MyLocation) {
                         if (permissions.location) viewModel.locate() else requestLocation()
                     }
@@ -191,7 +252,27 @@ fun SearchScreen(
             }
             state.destination?.let { destination ->
                 item {
-                    DestinationCard(destination) {
+                    val going = state.trip?.destination?.label == destination.label
+                    DestinationCard(
+                        destination,
+                        going = going,
+                        needsPrecise = needsPrecise && !permissions.preciseLocation,
+                        onHeadThere = {
+                            focus.clearFocus()
+                            if (going) {
+                                viewModel.stopHeading()
+                            } else if (permissions.preciseLocation) {
+                                startHeading()
+                            } else {
+                                needsPrecise = true
+                                requestPreciseLocation()
+                            }
+                        },
+                        onDirections = {
+                            val point = destination.point ?: destination.report.segment.location
+                            openInMaps(context, point, destination.label)
+                        },
+                    ) {
                         onOpenSpot(destination.report.segment.id, destination.label)
                     }
                 }
@@ -227,7 +308,14 @@ private fun ActionChip(label: String, icon: ImageVector, onClick: () -> Unit) {
 }
 
 @Composable
-private fun DestinationCard(destination: DestinationResult, onDetails: () -> Unit) {
+private fun DestinationCard(
+    destination: DestinationResult,
+    going: Boolean,
+    needsPrecise: Boolean,
+    onHeadThere: () -> Unit,
+    onDirections: () -> Unit,
+    onDetails: () -> Unit,
+) {
     val report = destination.report
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Section(destination.label, Modifier.clickable(onClick = onDetails)) {
@@ -277,6 +365,13 @@ private fun DestinationCard(destination: DestinationResult, onDetails: () -> Uni
                 )
             }
         }
-        Button(onClick = onDetails, modifier = Modifier.fillMaxWidth()) { Text("Spot details") }
+        Button(onClick = onHeadThere, modifier = Modifier.fillMaxWidth()) {
+            Text(if (going) "Stop heading there" else "Head there")
+        }
+        if (needsPrecise) {
+            Text("Head there needs precise location.", color = MaterialTheme.colorScheme.error)
+        }
+        OutlinedButton(onClick = onDirections, modifier = Modifier.fillMaxWidth()) { Text("Open in Maps") }
+        OutlinedButton(onClick = onDetails, modifier = Modifier.fillMaxWidth()) { Text("Spot details") }
     }
 }

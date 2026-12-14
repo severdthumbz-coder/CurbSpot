@@ -57,6 +57,9 @@ Versions in `gradle/libs.versions.toml` are a deliberately conservative set, not
 ## Try it
 
 - **Search:** pick a city, enter an address such as `Valencia Street` with San Francisco selected.
+- **Home and Work:** Favorites, "Save an address". They then appear as buttons on Search.
+- **Head there:** search an address, tap "Head there", then "Open in Maps" for directions. On an
+  emulator, play a route towards the address to see the alerts.
 - **Night mode:** the sun/moon icon on Search, or Settings.
 - **Reminders:** Park Here with a 15-minute duration and set the expiry warning to 10 minutes.
 - **One-mile alert:** save a favorite, grant "Allow all the time", then on an emulator move the
@@ -115,12 +118,22 @@ observed data.
   falling back to the Manhattan grid. When neither works, the app says the side names are unconfirmed.
 - **Car position:** Park Here listens to GPS for up to 8 seconds, keeps the most accurate reading and
   lets you move the pin. History keeps each spot with a note and an optional photo.
+- **Vehicle picture:** choose one on the Vehicle tab to replace the plain marker. It is drawn from
+  the front or back to match its direction. "Turn it around" corrects it.
+- **One-way streets (New York City, real data):** zoomed-in maps show faint traffic arrows from the
+  NYC Street Centerline on NYC Open Data, and Park Here faces the vehicle with the traffic. The area
+  being viewed is sent to that service. Elsewhere two-way traffic is assumed.
+- **Destination:** the building pin marks the address. In New York the parking blocks are placed on
+  the nearest street from the NYC Street Centerline, so the searched location is sent to NYC Open Data.
+- **Head there:** a foreground service follows the drive, alerts within 800 m and 150 m of the address
+  (straight-line), and ends on arrival, when a spot is saved, on Stop, or after 2 hours. It needs
+  precise location, not background location. Estimates are simulated.
 - **Car Bluetooth:** choose your car in Settings to be asked to save the spot when the phone
   disconnects from it.
 - **Marker colour:** red at 0 spaces through yellow to green at 6 or more.
 - **Reminders:** exact alarms when allowed, otherwise inexact and possibly late. Alarms are restored
   after reboot, app update and clock changes. A force-stopped app gets nothing until reopened.
-- **Permissions:** notifications are requested when you start parking; background location only after
+- **Permissions:** notifications are requested when you start parking or head somewhere; background location only after
   an in-app disclosure.
 - **Privacy:** data stays on the device; backup and device transfer are disabled. The database is not
   separately encrypted.
@@ -130,10 +143,12 @@ observed data.
 - One active session and one vehicle. Vehicle details are stored but not used elsewhere.
 - Cleaning reminders need a session started from a spot with rules and a side selected.
 - Mock cleaning suspensions cover only Jan 1, Jul 4 and Dec 25.
-- At most 100 favorites get geofences.
+- At most 100 favorites get geofences. Home and Work have no one-mile alert.
+- A trip is not restored if Android stops the app. Publishing with the location foreground service
+  needs a declaration in the Play Console.
 - Android 14+ lets users swipe away the ongoing timer notification.
 - UI strings are hardcoded in English. There are no instrumented or UI tests.
-- The database is at version 2, with a migration from 1. Neither has an instrumented test.
+- The database is at version 3, with migrations from 1 and 2. None has an instrumented test.
 
 ## Before publishing on Google Play
 

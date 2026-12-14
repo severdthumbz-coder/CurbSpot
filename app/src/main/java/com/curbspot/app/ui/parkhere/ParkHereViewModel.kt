@@ -1,5 +1,11 @@
 package com.curbspot.app.ui.parkhere
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
+import com.curbspot.app.domain.repository.TrafficDirectionRepository
+import com.curbspot.app.domain.logic.VehicleFacing
+import com.curbspot.app.domain.logic.TrafficArrows
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -59,6 +65,11 @@ data class ParkForm(
     val useSpotChoice: Boolean? = null,
     val locating: Boolean = false,
     val note: String = "",
+    val facingReversed: Boolean = false,
+    /** True when the direction came from one-way street data. */
+    val oneWay: Boolean = false,
+    /** The driver turned the vehicle, so street data no longer overrides it. */
+    val turnedByDriver: Boolean = false,
     val error: String? = null,
 ) {
     /** What will be saved as the car's position. */
@@ -87,6 +98,7 @@ class ParkHereViewModel @Inject constructor(
     private val manager: ParkingSessionManager,
     private val location: LocationRepository,
     private val geocoding: GeocodingRepository,
+    private val traffic: TrafficDirectionRepository,
     private val settings: SettingsRepository,
     private val clock: Clock,
 ) : ViewModel() {
@@ -109,6 +121,26 @@ class ParkHereViewModel @Inject constructor(
 
     init {
         viewModelScope.launch { prefill() }
+        viewModelScope.launch { followTraffic() }
+    }
+
+    /** On a one-way street, faces the vehicle the way the traffic goes. */
+    private suspend fun followTraffic() {
+        _form.map { Triple(it.carLocation, it.side, it.segmentId) }
+            .distinctUntilChanged()
+            .collectLatest { (point, side, segmentId) ->
+                if (point == null || side == null) return@collectLatest
+                delay(300)
+                val travel = TrafficArrows.travelHeadingNear(
+                    point,
+                    VehicleFacing.heading(side, segmentId, false),
+                    traffic.oneWayStreets(point, 60),
+                )
+                val reversed = VehicleFacing.reversedFor(side, segmentId, travel)
+                _form.update {
+                    if (it.turnedByDriver) it else it.copy(facingReversed = reversed == true, oneWay = reversed != null)
+                }
+            }
     }
 
     private suspend fun prefill() {
@@ -198,6 +230,11 @@ class ParkHereViewModel @Inject constructor(
     fun setSide(side: StreetSide) = _form.update { it.copy(side = side) }
     fun setCost(value: String) = _form.update { it.copy(cost = value, error = null) }
     fun setUseSpotLocation(use: Boolean) = _form.update { it.copy(useSpotChoice = use, adjusted = null) }
+    fun turnAround() =
+        _form.update { it.copy(facingReversed = !it.facingReversed, turnedByDriver = true) }
+    fun turnAround(session: ParkingSession) {
+        viewModelScope.launch { manager.setFacingReversed(session.id, !session.facingReversed) }
+    }
     fun setNote(value: String) = _form.update { it.copy(note = value) }
     fun setDuration(minutes: Int) =
         _form.update { it.copy(durationMinutes = minutes.coerceIn(MIN_MINUTES, MAX_MINUTES)) }
@@ -234,6 +271,7 @@ class ParkHereViewModel @Inject constructor(
                     endedAt = null,
                     costCents = cents,
                     note = form.note.trim(),
+                    facingReversed = form.facingReversed,
                     cleaningWindows = if (form.side == null) {
                         emptyList()
                     } else {

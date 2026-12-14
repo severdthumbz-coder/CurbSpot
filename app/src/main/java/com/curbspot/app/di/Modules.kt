@@ -1,6 +1,11 @@
 package com.curbspot.app.di
 
+import com.curbspot.app.domain.repository.TrafficDirectionRepository
+import com.curbspot.app.data.repository.NycTrafficDirections
+import com.curbspot.app.data.local.MIGRATION_2_3
 import android.content.Context
+import com.curbspot.app.data.repository.DataStorePlacesRepository
+import com.curbspot.app.domain.repository.SavedPlacesRepository
 import androidx.room.Room
 import com.curbspot.app.background.AlarmReminderScheduler
 import com.curbspot.app.background.AppNotifier
@@ -66,6 +71,8 @@ abstract class RepositoryModule {
     @Binds abstract fun vehicle(impl: RoomVehicleRepository): VehicleRepository
     @Binds abstract fun settings(impl: DataStoreSettingsRepository): SettingsRepository
     @Binds abstract fun geocoding(impl: AndroidGeocodingRepository): GeocodingRepository
+    @Binds abstract fun places(impl: DataStorePlacesRepository): SavedPlacesRepository
+    @Binds abstract fun traffic(impl: NycTrafficDirections): TrafficDirectionRepository
     @Binds abstract fun location(impl: FusedLocationRepository): LocationRepository
     @Binds abstract fun scheduler(impl: AlarmReminderScheduler): ReminderScheduler
     @Binds abstract fun notifier(impl: AppNotifier): SessionNotifier
@@ -82,7 +89,7 @@ object PlatformModule {
     @Singleton
     fun database(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, "curbspot.db")
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
 
     @Provides fun sessionDao(db: AppDatabase): SessionDao = db.sessionDao()

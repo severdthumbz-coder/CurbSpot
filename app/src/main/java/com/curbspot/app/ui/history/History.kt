@@ -1,5 +1,6 @@
 package com.curbspot.app.ui.history
 
+import com.curbspot.app.ui.components.heading
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -153,7 +154,12 @@ fun HistoryScreen(
                 ParkingMap(
                     target = latest.location,
                     pins = state.sessions.map {
-                        MapPin(it.id, it.location, "${it.address}, ${formatDateTime(it.startedAt, ZoneId.of(it.timeZoneId))}")
+                        MapPin(
+                            it.id,
+                            it.location,
+                            "${it.address}, ${formatDateTime(it.startedAt, ZoneId.of(it.timeZoneId))}",
+                            it.heading,
+                        )
                     },
                     onPinClick = { selectedId = it },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -283,6 +289,7 @@ private fun SessionDialog(
                 ParkingMap(
                     target = session.location,
                     carLocation = session.location,
+                    carHeading = session.heading,
                     interactive = false,
                     zoom = CURB_ZOOM,
                     modifier = Modifier.fillMaxWidth().height(160.dp),

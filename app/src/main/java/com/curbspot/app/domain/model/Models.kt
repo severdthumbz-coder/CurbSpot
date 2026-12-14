@@ -126,6 +126,8 @@ data class ParkingSession(
     val note: String = "",
     /** A photo in the app's private storage. */
     val photoPath: String? = null,
+    /** The driver turned the vehicle around, as is needed on some one-way streets. */
+    val facingReversed: Boolean = false,
 ) {
     val isActive: Boolean get() = endedAt == null
 }
@@ -152,6 +154,25 @@ data class Vehicle(
 
 enum class ThemeMode(val label: String) { SYSTEM("System"), DAY("Day"), NIGHT("Night") }
 
+/** The picture that marks the parked vehicle on the map. */
+enum class VehicleType(val label: String) {
+    SEDAN("Sedan"),
+    SUV("SUV"),
+    VAN("Van"),
+    PICKUP("Pickup"),
+    MOTORCYCLE("Motorcycle"),
+    MOPED("Moped"),
+    BICYCLE("Bicycle"),
+    ESCOOTER("E-scooter"),
+    SPORTS("Sports car"),
+    BUS("School bus"),
+    ELECTRIC_CAR("Electric car"),
+    ELECTRIC_TRUCK("Electric truck"),
+}
+
+/** One block of a one-way street, with its points in the direction of travel. */
+data class OneWayStreet(val path: List<GeoPoint>)
+
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val cityId: String = "nyc",
@@ -161,4 +182,6 @@ data class AppSettings(
     /** The paired device whose disconnection means "I probably just parked". */
     val carDeviceAddress: String? = null,
     val carDeviceName: String? = null,
+    /** Null keeps the plain map marker. */
+    val vehicleType: VehicleType? = null,
 )

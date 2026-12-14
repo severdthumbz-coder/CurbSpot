@@ -60,6 +60,18 @@ class ParkingSessionManager @Inject constructor(
         sessions.update(session.copy(note = note.trim()))
     }
 
+    suspend fun rename(sessionId: Long, address: String) = lock.withLock {
+        val session = sessions.get(sessionId) ?: return@withLock
+        val updated = session.copy(address = address)
+        sessions.update(updated)
+        if (updated.isActive) notifier.showOngoing(updated)
+    }
+
+    suspend fun setFacingReversed(sessionId: Long, reversed: Boolean) = lock.withLock {
+        val session = sessions.get(sessionId) ?: return@withLock
+        sessions.update(session.copy(facingReversed = reversed))
+    }
+
     /** Replaces any earlier photo and removes its file. */
     suspend fun setPhoto(sessionId: Long, path: String) = lock.withLock {
         val session = sessions.get(sessionId) ?: return@withLock

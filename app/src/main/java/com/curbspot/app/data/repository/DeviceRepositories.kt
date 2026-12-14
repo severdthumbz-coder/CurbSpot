@@ -1,5 +1,6 @@
 package com.curbspot.app.data.repository
 
+import com.curbspot.app.domain.model.VehicleType
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -67,6 +68,7 @@ class DataStoreSettingsRepository @Inject constructor(
         val nearby = booleanPreferencesKey("nearby_alerts")
         val carAddress = stringPreferencesKey("car_bt_address")
         val carName = stringPreferencesKey("car_bt_name")
+        val vehicleType = stringPreferencesKey("vehicle_type")
     }
 
     override val settings: Flow<AppSettings> = context.settingsStore.data
@@ -83,6 +85,7 @@ class DataStoreSettingsRepository @Inject constructor(
             nearbyAlertsEnabled = p[Keys.nearby] ?: defaults.nearbyAlertsEnabled,
             carDeviceAddress = p[Keys.carAddress],
             carDeviceName = p[Keys.carName],
+            vehicleType = VehicleType.entries.firstOrNull { it.name == p[Keys.vehicleType] },
         )
     }
 
@@ -102,6 +105,10 @@ class DataStoreSettingsRepository @Inject constructor(
     }
 
     override suspend fun setNearbyAlerts(enabled: Boolean) = write { it[Keys.nearby] = enabled }
+
+    override suspend fun setVehicleType(type: VehicleType?) = write {
+        if (type == null) it.remove(Keys.vehicleType) else it[Keys.vehicleType] = type.name
+    }
 
     override suspend fun setCarDevice(address: String?, name: String?) = write {
         if (address == null) {

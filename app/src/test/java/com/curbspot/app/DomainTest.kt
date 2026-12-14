@@ -1,5 +1,8 @@
 package com.curbspot.app
 
+import com.curbspot.app.domain.model.OneWayStreet
+import com.curbspot.app.domain.logic.TrafficArrows
+import com.curbspot.app.domain.logic.VehicleFacing
 import com.curbspot.app.domain.model.City
 import com.curbspot.app.domain.model.Place
 import com.curbspot.app.domain.repository.GeocodingRepository
@@ -316,5 +319,46 @@ class DomainTest {
         assertEquals("Unnamed street", unknown.first().segment.streetName)
         val old = "gen|nyc|40.69500|-73.94200|Demo street|destination block|-"
         assertEquals("Pulaski Street", repository("Pulaski Street").report(old)?.segment?.streetName)
+    }
+
+    @Test fun `vehicles face the direction of traffic on their side`() {
+        assertEquals(270.0, VehicleFacing.heading(StreetSide.NORTH, null, false), 0.0)
+        assertEquals(90.0, VehicleFacing.heading(StreetSide.NORTH, null, true), 0.0)
+        // A Manhattan cross street runs at 119 degrees, an avenue at 29.
+        val cross = "gen|nyc|40.77000|-73.98000|West 70th Street|destination block|119"
+        assertEquals(299.0, VehicleFacing.heading(StreetSide.NORTH, cross, false), 0.0)
+        assertEquals(119.0, VehicleFacing.heading(StreetSide.SOUTH, cross, false), 0.0)
+        val avenue = "gen|nyc|40.77000|-73.98000|Amsterdam Avenue|destination block|29"
+        assertEquals(29.0, VehicleFacing.heading(StreetSide.EAST, avenue, false), 0.0)
+        assertEquals(209.0, VehicleFacing.heading(StreetSide.WEST, avenue, false), 0.0)
+        // Front art faces down-left, rear art up-right; each is mirrored for the other diagonal.
+        assertEquals(VehicleFacing.View(rear = false, mirrored = false), VehicleFacing.view(209.0))
+        assertEquals(VehicleFacing.View(rear = false, mirrored = true), VehicleFacing.view(119.0))
+        assertEquals(VehicleFacing.View(rear = true, mirrored = false), VehicleFacing.view(29.0))
+        assertEquals(VehicleFacing.View(rear = true, mirrored = true), VehicleFacing.view(299.0))
+        assertEquals("north-west", VehicleFacing.compass(299.0))
+        assertEquals("north", VehicleFacing.compass(359.0))
+    }
+
+    @Test fun `one-way data gives arrows and turns parked vehicles`() {
+        // West 73rd Street, from the city's centerline: one-way westbound, stored "FT".
+        val east = GeoPoint(40.779592, -73.981850)
+        val west = GeoPoint(40.780498, -73.983980)
+        val street = OneWayStreet(TrafficArrows.travelPath(listOf(east, west), "FT")!!)
+        assertEquals(listOf(west, east), TrafficArrows.travelPath(listOf(east, west), "TF"))
+        assertNull(TrafficArrows.travelPath(listOf(east, west), "TW"))
+
+        val arrows = TrafficArrows.arrows(listOf(street), 50.0, east, 100)
+        assertEquals(4, arrows.size)
+        assertTrue(arrows.all { it.heading in 290.0..310.0 })
+        assertEquals(1, TrafficArrows.arrows(listOf(street), 500.0, east, 100).size)
+
+        val middle = GeoPoint(40.780045, -73.982915)
+        val travel = TrafficArrows.travelHeadingNear(middle, 270.0, listOf(street))
+        // Both curbs face with the traffic, so only the south side differs from two-way.
+        assertEquals(false, VehicleFacing.reversedFor(StreetSide.NORTH, null, travel))
+        assertEquals(true, VehicleFacing.reversedFor(StreetSide.SOUTH, null, travel))
+        assertNull(TrafficArrows.travelHeadingNear(middle, 0.0, listOf(street)))
+        assertNull(TrafficArrows.travelHeadingNear(GeoPoint(40.79, -73.98), 270.0, listOf(street)))
     }
 }

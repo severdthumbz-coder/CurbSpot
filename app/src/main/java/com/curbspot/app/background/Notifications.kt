@@ -2,6 +2,7 @@ package com.curbspot.app.background
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -13,7 +14,10 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.curbspot.app.MainActivity
 import com.curbspot.app.R
+import com.curbspot.app.domain.logic.Approach
+import com.curbspot.app.domain.model.ApproachStage
 import com.curbspot.app.domain.model.Favorite
+import com.curbspot.app.domain.model.Trip
 import com.curbspot.app.domain.model.ParkingSession
 import com.curbspot.app.domain.repository.SessionNotifier
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -40,6 +44,8 @@ class AppNotifier @Inject constructor(
                 channel(CLEANING, "Street cleaning reminders", NotificationManagerCompat.IMPORTANCE_HIGH),
                 channel(NEARBY, "Favorite spots nearby", NotificationManagerCompat.IMPORTANCE_DEFAULT),
                 channel(PROMPT, "Save your spot after driving", NotificationManagerCompat.IMPORTANCE_HIGH),
+                channel(TRIP, "Heading to a destination", NotificationManagerCompat.IMPORTANCE_LOW),
+                channel(APPROACH, "Parking as you get close", NotificationManagerCompat.IMPORTANCE_HIGH),
             ),
         )
     }
@@ -99,6 +105,41 @@ class AppNotifier @Inject constructor(
         )
     }
 
+    /** The ongoing notification of a trip; the service needs it to run in the foreground. */
+    fun tripProgress(trip: Trip?): Notification {
+        val distance = trip?.distanceMeters
+        val stop = PendingIntent.getService(
+            context,
+            0,
+            Intent(context, HeadingService::class.java).setAction(HeadingService.ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return builder(
+            TRIP,
+            trip?.let { "Heading to ${it.destination.label}" } ?: "Trip ended",
+            distance?.let { "${Approach.distanceText(it)} away in a straight line" } ?: "Finding your position",
+            MainActivity.EXTRA_OPEN_SEARCH to "trip",
+        )
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(false)
+            .addAction(0, "Stop", stop)
+            .build()
+    }
+
+    @SuppressLint("MissingPermission")
+    fun updateTrip(trip: Trip) {
+        if (allowed()) manager.notify(TRIP_ID, tripProgress(trip))
+    }
+
+    fun approaching(trip: Trip, stage: ApproachStage, parking: String) {
+        val title = when (stage) {
+            ApproachStage.NEAR -> "Getting close to ${trip.destination.label}"
+            ApproachStage.THERE -> "You're at ${trip.destination.label}"
+        }
+        post(TAG_APPROACH, 1, builder(APPROACH, title, parking, MainActivity.EXTRA_OPEN_SEARCH to "trip"))
+    }
+
     override fun clear(sessionId: Long) {
         listOf(TAG_TIMER, TAG_EXPIRY, TAG_CLEANING).forEach { manager.cancel(it, sessionId.toInt()) }
     }
@@ -136,14 +177,19 @@ class AppNotifier @Inject constructor(
 
     @SuppressLint("MissingPermission")
     private fun post(tag: String, id: Long, builder: NotificationCompat.Builder) {
-        val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
-        if (allowed) manager.notify(tag, id.toInt(), builder.build())
+        if (allowed()) manager.notify(tag, id.toInt(), builder.build())
     }
+
+    private fun allowed() = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED
 
     companion object {
         const val PARKING_ROUTE_SEGMENT = "open_segment"
+        const val TRIP_ID = 2
+        private const val TRIP = "heading_trip"
+        private const val APPROACH = "heading_approach"
+        private const val TAG_APPROACH = "approach"
         private const val TIMER = "parking_timer"
         private const val EXPIRY = "parking_expiry"
         private const val CLEANING = "street_cleaning"

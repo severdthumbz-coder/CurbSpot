@@ -38,6 +38,7 @@ data class SessionEntity(
     val cleaningNotifiedFor: Long?,
     @ColumnInfo(defaultValue = "''") val note: String,
     val photoPath: String?,
+    @ColumnInfo(defaultValue = "0") val facingReversed: Boolean,
 )
 
 @Entity(tableName = "favorites")
@@ -134,10 +135,16 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE sessions ADD COLUMN facingReversed INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 /** Add a Migration like the one above before changing entities. */
 @Database(
     entities = [SessionEntity::class, FavoriteEntity::class, VehicleEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {

@@ -77,6 +77,7 @@ private fun SessionEntity.toModel() = ParkingSession(
     cleaningNotifiedFor = cleaningNotifiedFor?.let(Instant::ofEpochMilli),
     note = note,
     photoPath = photoPath,
+    facingReversed = facingReversed,
 )
 
 private fun ParkingSession.toEntity() = SessionEntity(
@@ -99,6 +100,7 @@ private fun ParkingSession.toEntity() = SessionEntity(
     cleaningNotifiedFor = cleaningNotifiedFor?.toEpochMilli(),
     note = note,
     photoPath = photoPath,
+    facingReversed = facingReversed,
 )
 
 private fun FavoriteEntity.toModel() = Favorite(

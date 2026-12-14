@@ -1,5 +1,7 @@
 package com.curbspot.app.ui.parkhere
 
+import com.curbspot.app.ui.components.heading
+import com.curbspot.app.domain.logic.VehicleFacing
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -128,7 +130,12 @@ private fun StartForm(form: ParkForm, viewModel: ParkHereViewModel, onFindSpot: 
                     )
                 }
             }
-            form.side?.let { Text(it.drivingHint) }
+            form.side?.let {
+                val heading = VehicleFacing.heading(it, form.segmentId, form.facingReversed)
+                val basis = if (form.oneWay) "from one-way street data" else "assuming two-way traffic"
+                Text("Vehicle shown facing ${VehicleFacing.compass(heading)}, $basis.")
+                OutlinedButton(onClick = { viewModel.turnAround() }) { Text("Turn it around") }
+            }
             if (!form.sidesVerified) UnverifiedSidesNote()
             val windows = CurbSchedule.windowsFor(form.rules, form.side)
             if (windows.isEmpty()) {
@@ -207,6 +214,7 @@ private fun StartForm(form: ParkForm, viewModel: ParkHereViewModel, onFindSpot: 
             ParkingMap(
                 target = car,
                 carLocation = car,
+                carHeading = form.side?.let { VehicleFacing.heading(it, form.segmentId, form.facingReversed) },
                 interactive = false,
                 zoom = CURB_ZOOM,
                 modifier = Modifier.fillMaxWidth().height(200.dp),
@@ -233,6 +241,7 @@ private fun StartForm(form: ParkForm, viewModel: ParkHereViewModel, onFindSpot: 
     if (adjusting && car != null) {
         PinPickerDialog(
             start = car,
+            heading = form.side?.let { VehicleFacing.heading(it, form.segmentId, form.facingReversed) },
             onPick = {
                 viewModel.adjust(it)
                 adjusting = false
@@ -333,10 +342,15 @@ private fun ActiveSession(session: ParkingSession, viewModel: ParkHereViewModel)
         ParkingMap(
             target = session.location,
             carLocation = session.location,
+            carHeading = session.heading,
             interactive = false,
             zoom = CURB_ZOOM,
             modifier = Modifier.fillMaxWidth().height(200.dp),
         )
+        session.heading?.let {
+            Text("Facing ${VehicleFacing.compass(it)}")
+            OutlinedButton(onClick = { viewModel.turnAround(session) }) { Text("Turn it around") }
+        }
         Button(onClick = { openInMaps(context, session.location, "My car") }) { Text("Navigate to my car") }
     }
 
