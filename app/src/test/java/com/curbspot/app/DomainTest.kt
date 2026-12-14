@@ -342,20 +342,20 @@ class DomainTest {
     @Test fun `the drawing follows the heading`() {
         fun view(heading: Double) = VehicleFacing.view(heading)
         assertEquals(View(Pose.UP), view(0.0))
-        assertEquals(View(Pose.SIDE), view(90.0))
+        assertEquals(View(Pose.SIDE_RIGHT), view(90.0))
         assertEquals(View(Pose.DOWN), view(180.0))
-        assertEquals(View(Pose.SIDE, mirrored = true), view(270.0))
+        assertEquals(View(Pose.SIDE_LEFT), view(270.0))
         // The Manhattan grid uses the straight drawings, tilted onto the street.
         assertEquals(View(Pose.UP, tilt = 29f), view(29.0))
-        assertEquals(View(Pose.SIDE, tilt = 29f), view(119.0))
+        assertEquals(View(Pose.SIDE_RIGHT, tilt = 29f), view(119.0))
         assertEquals(View(Pose.DOWN, tilt = 29f), view(209.0))
-        assertEquals(View(Pose.SIDE, mirrored = true, tilt = 29f), view(299.0))
+        assertEquals(View(Pose.SIDE_LEFT, tilt = 29f), view(299.0))
         assertEquals(View(Pose.UP, tilt = -10f), view(350.0))
         // Near a diagonal the angled drawings are used.
-        assertEquals(View(Pose.ANGLED_REAR), view(45.0))
-        assertEquals(View(Pose.ANGLED_FRONT, mirrored = true), view(135.0))
-        assertEquals(View(Pose.ANGLED_FRONT), view(225.0))
-        assertEquals(View(Pose.ANGLED_REAR, mirrored = true), view(315.0))
+        assertEquals(View(Pose.UP_RIGHT), view(45.0))
+        assertEquals(View(Pose.DOWN_RIGHT), view(135.0))
+        assertEquals(View(Pose.DOWN_LEFT), view(225.0))
+        assertEquals(View(Pose.UP_LEFT), view(315.0))
     }
 
     @Test fun `a shared spot says where and until when`() {

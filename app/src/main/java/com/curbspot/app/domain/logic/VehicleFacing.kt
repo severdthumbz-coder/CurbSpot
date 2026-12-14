@@ -32,13 +32,13 @@ object VehicleFacing {
     }
 
     /**
-     * The drawings. The angled front view faces down-left and the angled rear view up-right; [UP]
-     * is seen from behind, [DOWN] head on, and [SIDE] faces right.
+     * The drawings, one for each of eight directions, so that none has to be mirrored and doors and
+     * exhausts stay on the right side. [UP] is seen from behind and [DOWN] head on.
      */
-    enum class Pose { ANGLED_FRONT, ANGLED_REAR, UP, DOWN, SIDE }
+    enum class Pose { UP, UP_RIGHT, SIDE_RIGHT, DOWN_RIGHT, DOWN, DOWN_LEFT, SIDE_LEFT, UP_LEFT }
 
     /** [tilt] turns the drawing clockwise, in degrees, so that it lines up with the street. */
-    data class View(val pose: Pose, val mirrored: Boolean = false, val tilt: Float = 0f)
+    data class View(val pose: Pose, val tilt: Float = 0f)
 
     /**
      * A heading within [STRAIGHT_DEGREES] of up, down, left or right uses the straight drawing,
@@ -50,21 +50,21 @@ object VehicleFacing {
         val quarter = (turned / 90).roundToInt()
         val off = turned - quarter * 90
         if (abs(off) <= STRAIGHT_DEGREES) {
-            val tilt = off.toFloat()
-            return when (quarter.mod(4)) {
-                0 -> View(Pose.UP, tilt = tilt)
-                1 -> View(Pose.SIDE, tilt = tilt)
-                2 -> View(Pose.DOWN, tilt = tilt)
-                else -> View(Pose.SIDE, mirrored = true, tilt = tilt)
+            val pose = when (quarter.mod(4)) {
+                0 -> Pose.UP
+                1 -> Pose.SIDE_RIGHT
+                2 -> Pose.DOWN
+                else -> Pose.SIDE_LEFT
             }
+            return View(pose, off.toFloat())
         }
-        val radians = turned * PI / 180
-        val east = sin(radians)
-        return if (cos(radians) > 0) {
-            View(Pose.ANGLED_REAR, mirrored = east < 0)
-        } else {
-            View(Pose.ANGLED_FRONT, mirrored = east > 0)
+        val pose = when ((turned / 90).toInt()) {
+            0 -> Pose.UP_RIGHT
+            1 -> Pose.DOWN_RIGHT
+            2 -> Pose.DOWN_LEFT
+            else -> Pose.UP_LEFT
         }
+        return View(pose)
     }
 
     private const val STRAIGHT_DEGREES = 30.0

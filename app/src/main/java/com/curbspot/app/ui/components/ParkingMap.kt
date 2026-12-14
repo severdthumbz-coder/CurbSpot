@@ -1,5 +1,9 @@
 package com.curbspot.app.ui.components
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -25,6 +29,7 @@ import com.curbspot.app.BuildConfig
 import com.curbspot.app.R
 import com.curbspot.app.domain.logic.AvailabilityEstimator
 import com.curbspot.app.domain.model.GeoPoint
+import com.curbspot.app.domain.model.LiveSpace
 import com.curbspot.app.domain.model.StreetReport
 import com.curbspot.app.ui.theme.LocalDarkTheme
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -80,6 +85,8 @@ fun ParkingMap(
     /** While driving, the chosen vehicle stands in for the pushpin and points this way. */
     driving: Boolean = false,
     userHeading: Double? = null,
+    /** Metered spaces with a live sensor, drawn as dots: green when vacant, grey when taken. */
+    meters: List<LiveSpace> = emptyList(),
 ) {
     val context = LocalContext.current
     val dark = LocalDarkTheme.current
@@ -129,6 +136,21 @@ fun ParkingMap(
             ),
         ) {
             TrafficArrowLayer(camera)
+            if (meters.isNotEmpty()) {
+                val vacantDot = remember { dot(context, VACANT_COLOR) }
+                val takenDot = remember { dot(context, TAKEN_COLOR) }
+                meters.forEach { space ->
+                    key(space.id) {
+                        Marker(
+                            state = rememberUpdatedMarkerState(position = space.location.toLatLng()),
+                            title = if (space.vacant) "Vacant metered space" else "Occupied metered space",
+                            icon = BitmapDescriptorFactory.fromBitmap(if (space.vacant) vacantDot else takenDot),
+                            anchor = Offset(0.5f, 0.5f),
+                            zIndex = if (space.vacant) 0.5f else 0.4f,
+                        )
+                    }
+                }
+            }
             reports.forEach { report ->
                 val spots = report.estimate.totalSpots
                 Marker(
@@ -197,6 +219,24 @@ fun ParkingMap(
         }
     }
 }
+
+/** A round dot that stays the same size on screen at every zoom. */
+private fun dot(context: Context, color: Int): Bitmap {
+    val density = context.resources.displayMetrics.density
+    val size = (12 * density).toInt()
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val middle = size / 2f
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.color = 0xFFFFFFFF.toInt()
+    canvas.drawCircle(middle, middle, middle, paint)
+    paint.color = color
+    canvas.drawCircle(middle, middle, middle - 2 * density, paint)
+    return bitmap
+}
+
+private const val VACANT_COLOR = 0xFF2E7D32.toInt()
+private const val TAKEN_COLOR = 0xFF757575.toInt()
 
 private const val ZOOM = 15f
 private const val FOLLOW_ZOOM = 17f

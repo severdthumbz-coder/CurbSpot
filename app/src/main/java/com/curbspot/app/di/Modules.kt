@@ -4,6 +4,8 @@ import com.curbspot.app.domain.repository.TrafficDirectionRepository
 import com.curbspot.app.data.repository.NycTrafficDirections
 import com.curbspot.app.data.local.MIGRATION_2_3
 import android.content.Context
+import com.curbspot.app.data.repository.LadotMeters
+import com.curbspot.app.domain.repository.LiveParkingRepository
 import com.curbspot.app.data.repository.DataStorePlacesRepository
 import com.curbspot.app.domain.repository.SavedPlacesRepository
 import androidx.room.Room
@@ -73,6 +75,7 @@ abstract class RepositoryModule {
     @Binds abstract fun geocoding(impl: AndroidGeocodingRepository): GeocodingRepository
     @Binds abstract fun places(impl: DataStorePlacesRepository): SavedPlacesRepository
     @Binds abstract fun traffic(impl: NycTrafficDirections): TrafficDirectionRepository
+    @Binds abstract fun liveParking(impl: LadotMeters): LiveParkingRepository
     @Binds abstract fun location(impl: FusedLocationRepository): LocationRepository
     @Binds abstract fun scheduler(impl: AlarmReminderScheduler): ReminderScheduler
     @Binds abstract fun notifier(impl: AppNotifier): SessionNotifier

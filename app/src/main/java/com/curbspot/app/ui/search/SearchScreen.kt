@@ -70,6 +70,7 @@ import com.curbspot.app.background.HeadingService
 import com.curbspot.app.domain.logic.Approach
 import com.curbspot.app.domain.logic.CurbSchedule
 import com.curbspot.app.domain.model.GeoPoint
+import com.curbspot.app.domain.model.LiveParking
 import com.curbspot.app.domain.model.PlaceKind
 import com.curbspot.app.domain.model.SearchTarget
 import com.curbspot.app.domain.model.ThemeMode
@@ -201,6 +202,7 @@ fun SearchScreen(
             }
         }
 
+        val liveBlocks = (state.live as? LiveParking.Loaded)?.blocks.orEmpty()
         Box(Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp)) {
             ParkingMap(
                 target = state.cameraTarget,
@@ -214,9 +216,10 @@ fun SearchScreen(
                 onUserPan = { viewModel.setFollowing(false) },
                 driving = state.trip != null,
                 userHeading = state.trip?.heading,
+                meters = liveBlocks.flatMap { it.spaces },
             )
         }
-        DemoDataNotice()
+        DemoDataNotice(liveMeters = liveBlocks.isNotEmpty())
 
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -249,6 +252,9 @@ fun SearchScreen(
             }
             state.message?.let { message ->
                 item { Text(message, color = MaterialTheme.colorScheme.error) }
+            }
+            state.live?.takeIf { it != LiveParking.NotCovered }?.let { live ->
+                item { LiveMetersCard(live, state.city.timeZoneId) }
             }
             state.destination?.let { destination ->
                 item {

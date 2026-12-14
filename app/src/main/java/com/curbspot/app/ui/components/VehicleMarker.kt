@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import androidx.compose.runtime.Composable
@@ -37,9 +36,9 @@ fun VehicleMarker(
 ) {
     val context = LocalContext.current
     val position = LatLng(point.lat, point.lng)
-    val view = heading?.let(VehicleFacing::view) ?: VehicleFacing.View(VehicleFacing.Pose.ANGLED_FRONT)
+    val view = heading?.let(VehicleFacing::view) ?: VehicleFacing.View(VehicleFacing.Pose.DOWN_LEFT)
     // Tilting is done by the marker, so a small change of heading does not redraw the bitmap.
-    val picture = remember(type, view.pose, view.mirrored) { vehicleBitmap(context, type, view) }
+    val picture = remember(type, view.pose) { vehicleBitmap(context, type, view.pose) }
     if (heading != null) {
         val arrow = remember { arrowBitmap(context) }
         Marker(
@@ -63,13 +62,10 @@ fun VehicleMarker(
     )
 }
 
-private fun vehicleBitmap(context: Context, type: VehicleType, view: VehicleFacing.View): Bitmap {
+private fun vehicleBitmap(context: Context, type: VehicleType, pose: VehicleFacing.Pose): Bitmap {
     val size = (VEHICLE_DP * context.resources.displayMetrics.density).toInt()
-    val source = BitmapFactory.decodeResource(context.resources, type.pictureFor(view.pose))
-    val scaled = Bitmap.createScaledBitmap(source, size, size, true)
-    if (!view.mirrored) return scaled
-    val flip = Matrix().apply { preScale(-1f, 1f) }
-    return Bitmap.createBitmap(scaled, 0, 0, size, size, flip, true)
+    val source = BitmapFactory.decodeResource(context.resources, type.pictureFor(pose))
+    return Bitmap.createScaledBitmap(source, size, size, true)
 }
 
 /** A chevron at the top of an otherwise clear square, so rotating it circles the vehicle. */

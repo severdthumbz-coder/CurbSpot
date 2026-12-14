@@ -6,6 +6,8 @@ Kotlin, Jetpack Compose, Google Maps, MVVM, Room, Hilt, AlarmManager, WorkManage
 > **All parking data in this build is simulated.** Availability, curb rules, construction, signage,
 > speed limits, speed bumps, school frontage and zone IDs are generated. Street names are real and
 > coordinates approximate. Do not park by it: follow posted signs.
+>
+> The exception is Los Angeles meter sensors, which are live (see "Live meters" below).
 
 ## Setup
 
@@ -94,7 +96,7 @@ Implement an interface in `data/source/CityDataSources.kt` and change its `@Bind
 
 | Interface | Possible real source | Notes |
 |---|---|---|
-| `OccupancySource` | Los Angeles: LADOT "Parking Meter Occupancy" on data.lacity.org | Metered spaces with sensors only. Check that the feed is current. Elsewhere you need city sensors or a commercial provider. |
+| `OccupancySource` | A commercial availability provider | Los Angeles meter sensors are already connected, separately, through `LiveParkingRepository`. |
 | `CurbRulesSource` | New York: "Parking Regulation Locations and Signs" (data.cityofnewyork.us, `nfid-uabd`) and the DOT alternate-side suspension calendar (.ics) at nyc.gov/asp | Sign text has to be parsed into schedules. Weather suspensions are announced separately. |
 | | San Francisco: "Street Sweeping Schedule" (`yhqp-riqs`) and "Parking regulations" (`hi6h-neyh`) on data.sfgov.org | |
 | | Los Angeles: "LADOT Metered Parking Inventory & Policies" on data.lacity.org | Rates, time limits and meter IDs. |
@@ -120,7 +122,12 @@ observed data.
   lets you move the pin. History keeps each spot with a note and an optional photo.
 - **Vehicle picture:** choose one on the Vehicle tab to replace the plain marker. Within 30 degrees of
   up, down, left or right it uses the straight drawing, tilted onto the street; otherwise an angled
-  one. "Turn it around" corrects it.
+  one. There is a drawing for each of the eight directions. "Turn it around" corrects it.
+- **Live meters (Los Angeles, real data):** Find parking shows which metered spaces with a sensor are
+  vacant within about 300 m, from the LADOT occupancy and inventory datasets on data.lacity.org.
+  Readings older than 24 hours are ignored, since many are days old. "Head there" alerts include the
+  count. The searched or browsed location is sent to that service. The estimates and curb rules
+  shown beside it are still simulated.
 - **Sharing:** "Share location" on the parked car or a history entry sends the address, a Google Maps
   link, the times and your note through any app that accepts text.
 - **One-way streets (New York City, real data):** zoomed-in maps show faint traffic arrows from the

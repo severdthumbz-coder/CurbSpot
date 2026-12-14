@@ -87,15 +87,12 @@ fun PinPickerDialog(
                         )
                     } else {
                         val view = heading?.let(VehicleFacing::view)
-                            ?: VehicleFacing.View(VehicleFacing.Pose.ANGLED_FRONT)
+                            ?: VehicleFacing.View(VehicleFacing.Pose.DOWN_LEFT)
                         Image(
                             painterResource(vehicle.pictureFor(view.pose)),
                             contentDescription = "Your vehicle",
                             modifier = Modifier.align(Alignment.Center).size(72.dp)
-                                .graphicsLayer {
-                                    scaleX = if (view.mirrored) -1f else 1f
-                                    rotationZ = view.tilt
-                                },
+                                .graphicsLayer { rotationZ = view.tilt },
                         )
                     }
                 }

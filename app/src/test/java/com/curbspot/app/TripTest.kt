@@ -15,11 +15,13 @@ import com.curbspot.app.domain.model.ApproachStage
 import com.curbspot.app.domain.model.City
 import com.curbspot.app.domain.model.Destination
 import com.curbspot.app.domain.model.GeoPoint
+import com.curbspot.app.domain.model.LiveParking
 import com.curbspot.app.domain.model.LocationFix
 import com.curbspot.app.domain.model.ParkingSession
 import com.curbspot.app.domain.model.Place
 import com.curbspot.app.domain.model.Trip
 import com.curbspot.app.domain.repository.GeocodingRepository
+import com.curbspot.app.domain.repository.LiveParkingRepository
 import com.curbspot.app.domain.repository.LocationRepository
 import com.curbspot.app.domain.repository.SessionRepository
 import java.time.Clock
@@ -136,6 +138,9 @@ class TripTest {
         streets,
         sessions,
         clock,
+        object : LiveParkingRepository {
+            override suspend fun around(cityId: String, point: GeoPoint) = LiveParking.NotCovered
+        },
     )
 
     private suspend fun destination(): Destination {

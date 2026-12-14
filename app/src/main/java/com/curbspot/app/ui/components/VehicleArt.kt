@@ -99,12 +99,66 @@ private val VehicleType.sidePicture: Int
         VehicleType.ELECTRIC_TRUCK -> R.drawable.vehicle_electric_truck_side
     }
 
-/** The drawing for one way of facing. Mirroring and tilting are up to the caller. */
+@get:DrawableRes
+private val VehicleType.sideLeftPicture: Int
+    get() = when (this) {
+        VehicleType.SEDAN -> R.drawable.vehicle_sedan_side_left
+        VehicleType.SUV -> R.drawable.vehicle_suv_side_left
+        VehicleType.VAN -> R.drawable.vehicle_van_side_left
+        VehicleType.PICKUP -> R.drawable.vehicle_pickup_side_left
+        VehicleType.MOTORCYCLE -> R.drawable.vehicle_motorcycle_side_left
+        VehicleType.MOPED -> R.drawable.vehicle_moped_side_left
+        VehicleType.BICYCLE -> R.drawable.vehicle_bicycle_side_left
+        VehicleType.ESCOOTER -> R.drawable.vehicle_escooter_side_left
+        VehicleType.SPORTS -> R.drawable.vehicle_sports_side_left
+        VehicleType.BUS -> R.drawable.vehicle_bus_side_left
+        VehicleType.ELECTRIC_CAR -> R.drawable.vehicle_electric_car_side_left
+        VehicleType.ELECTRIC_TRUCK -> R.drawable.vehicle_electric_truck_side_left
+    }
+
+@get:DrawableRes
+private val VehicleType.rearLeftPicture: Int
+    get() = when (this) {
+        VehicleType.SEDAN -> R.drawable.vehicle_sedan_rear_left
+        VehicleType.SUV -> R.drawable.vehicle_suv_rear_left
+        VehicleType.VAN -> R.drawable.vehicle_van_rear_left
+        VehicleType.PICKUP -> R.drawable.vehicle_pickup_rear_left
+        VehicleType.MOTORCYCLE -> R.drawable.vehicle_motorcycle_rear_left
+        VehicleType.MOPED -> R.drawable.vehicle_moped_rear_left
+        VehicleType.BICYCLE -> R.drawable.vehicle_bicycle_rear_left
+        VehicleType.ESCOOTER -> R.drawable.vehicle_escooter_rear_left
+        VehicleType.SPORTS -> R.drawable.vehicle_sports_rear_left
+        VehicleType.BUS -> R.drawable.vehicle_bus_rear_left
+        VehicleType.ELECTRIC_CAR -> R.drawable.vehicle_electric_car_rear_left
+        VehicleType.ELECTRIC_TRUCK -> R.drawable.vehicle_electric_truck_rear_left
+    }
+
+@get:DrawableRes
+private val VehicleType.frontRightPicture: Int
+    get() = when (this) {
+        VehicleType.SEDAN -> R.drawable.vehicle_sedan_front_right
+        VehicleType.SUV -> R.drawable.vehicle_suv_front_right
+        VehicleType.VAN -> R.drawable.vehicle_van_front_right
+        VehicleType.PICKUP -> R.drawable.vehicle_pickup_front_right
+        VehicleType.MOTORCYCLE -> R.drawable.vehicle_motorcycle_front_right
+        VehicleType.MOPED -> R.drawable.vehicle_moped_front_right
+        VehicleType.BICYCLE -> R.drawable.vehicle_bicycle_front_right
+        VehicleType.ESCOOTER -> R.drawable.vehicle_escooter_front_right
+        VehicleType.SPORTS -> R.drawable.vehicle_sports_front_right
+        VehicleType.BUS -> R.drawable.vehicle_bus_front_right
+        VehicleType.ELECTRIC_CAR -> R.drawable.vehicle_electric_car_front_right
+        VehicleType.ELECTRIC_TRUCK -> R.drawable.vehicle_electric_truck_front_right
+    }
+
+/** The drawing for one way of facing. Tilting is up to the caller. */
 @DrawableRes
 fun VehicleType.pictureFor(pose: VehicleFacing.Pose): Int = when (pose) {
-    VehicleFacing.Pose.ANGLED_FRONT -> picture
-    VehicleFacing.Pose.ANGLED_REAR -> rearPicture
     VehicleFacing.Pose.UP -> upPicture
+    VehicleFacing.Pose.UP_RIGHT -> rearPicture
+    VehicleFacing.Pose.SIDE_RIGHT -> sidePicture
+    VehicleFacing.Pose.DOWN_RIGHT -> frontRightPicture
     VehicleFacing.Pose.DOWN -> downPicture
-    VehicleFacing.Pose.SIDE -> sidePicture
+    VehicleFacing.Pose.DOWN_LEFT -> picture
+    VehicleFacing.Pose.SIDE_LEFT -> sideLeftPicture
+    VehicleFacing.Pose.UP_LEFT -> rearLeftPicture
 }

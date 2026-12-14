@@ -8,6 +8,8 @@ import com.curbspot.app.domain.logic.LocationSampling
 import com.curbspot.app.domain.logic.bestFix
 import com.curbspot.app.domain.model.City
 import com.curbspot.app.domain.model.GeoPoint
+import com.curbspot.app.domain.model.LiveParking
+import com.curbspot.app.domain.repository.LiveParkingRepository
 import com.curbspot.app.domain.model.StreetReport
 import com.curbspot.app.domain.model.StreetSide
 import com.curbspot.app.domain.model.ThemeMode
@@ -58,6 +60,8 @@ data class SearchState(
     val trip: Trip? = null,
     /** The map keeps the driver in view until they move it themselves. */
     val following: Boolean = false,
+    /** Observed availability near the destination, or near what is being browsed. */
+    val live: LiveParking? = null,
 )
 
 @HiltViewModel
@@ -71,6 +75,7 @@ class SearchViewModel @Inject constructor(
     private val savedPlaces: SavedPlacesRepository,
     private val requests: SearchRequests,
     private val tracker: HeadingTracker,
+    private val liveParking: LiveParkingRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -79,6 +84,7 @@ class SearchViewModel @Inject constructor(
     val state = _state.asStateFlow()
 
     private var searchJob: Job? = null
+    private var liveJob: Job? = null
 
     /** A saved address waiting for its city to be selected. */
     private var queued: SearchTarget? = null
@@ -89,6 +95,7 @@ class SearchViewModel @Inject constructor(
             settings.settings.map { it.cityId }.distinctUntilChanged().collect { id ->
                 val city = streets.city(id)
                 searchJob?.cancel()
+                liveJob?.cancel()
                 _state.update {
                     it.copy(
                         city = city,
@@ -96,6 +103,7 @@ class SearchViewModel @Inject constructor(
                         message = null,
                         loading = false,
                         cameraTarget = city.center,
+                        live = null,
                     )
                 }
                 refresh()
@@ -196,8 +204,10 @@ class SearchViewModel @Inject constructor(
                 destination = DestinationResult(label, first, side, point),
                 cameraTarget = point ?: first.segment.location,
                 following = false,
+                live = null,
             )
         }
+        loadLive(city, point ?: first.segment.location)
         sampleUserLocation()
     }
 
@@ -224,7 +234,20 @@ class SearchViewModel @Inject constructor(
         }
     }
 
-    fun showCity() = _state.update { it.copy(cameraTarget = it.city.center, destination = null) }
+    fun showCity() {
+        liveJob?.cancel()
+        _state.update { it.copy(cameraTarget = it.city.center, destination = null, live = null) }
+        refresh()
+    }
+
+    /** Loaded on its own, so a slow city feed never holds up the rest of the screen. */
+    private fun loadLive(city: City, point: GeoPoint) {
+        liveJob?.cancel()
+        liveJob = viewModelScope.launch {
+            val result = liveParking.around(city.id, point)
+            _state.update { if (it.city != city) it else it.copy(live = result) }
+        }
+    }
 
     fun search() {
         val query = _state.value.query.trim()
@@ -270,12 +293,17 @@ class SearchViewModel @Inject constructor(
                         ),
                     )
                 }
+                loadLive(before.city, destination.point ?: destination.report.segment.location)
             } else {
                 val user = before.userLocation
                     ?.takeIf { Geo.distanceMeters(it, before.city.center) < CITY_RADIUS_METERS }
-                val reports = streets.nearby(before.city.id, user ?: before.city.center)
+                val center = user ?: before.city.center
+                val reports = streets.nearby(before.city.id, center)
                 _state.update {
                     if (it.destination != null || it.city != before.city) it else it.copy(reports = reports)
+                }
+                if (_state.value.destination == null && _state.value.city == before.city) {
+                    loadLive(before.city, center)
                 }
             }
         }

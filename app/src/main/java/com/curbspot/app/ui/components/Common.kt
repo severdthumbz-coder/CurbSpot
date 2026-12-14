@@ -134,9 +134,13 @@ fun WarningCard(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun DemoDataNotice(modifier: Modifier = Modifier) {
+fun DemoDataNotice(modifier: Modifier = Modifier, liveMeters: Boolean = false) {
     Text(
-        "Demo data: availability and rules are simulated. Always follow posted signs.",
+        if (liveMeters) {
+            "Meter sensors are live. Other counts and all rules are demo data. Follow posted signs."
+        } else {
+            "Demo data: availability and rules are simulated. Always follow posted signs."
+        },
         modifier = modifier.fillMaxWidth()
             .background(MaterialTheme.colorScheme.tertiaryContainer)
             .padding(horizontal = 16.dp, vertical = 6.dp),

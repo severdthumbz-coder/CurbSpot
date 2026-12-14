@@ -6,6 +6,7 @@ import com.curbspot.app.domain.model.AppSettings
 import com.curbspot.app.domain.model.City
 import com.curbspot.app.domain.model.Favorite
 import com.curbspot.app.domain.model.GeoPoint
+import com.curbspot.app.domain.model.LiveParking
 import com.curbspot.app.domain.model.LocationFix
 import com.curbspot.app.domain.model.ParkingSession
 import com.curbspot.app.domain.model.PlaceKind
@@ -92,6 +93,11 @@ interface TrafficDirectionRepository {
      * Null where there is no data or no connection.
      */
     suspend fun curbPoint(point: GeoPoint, axis: Double?): GeoPoint?
+}
+
+interface LiveParkingRepository {
+    /** Observed availability near [point]. Never throws for a missing connection or feed. */
+    suspend fun around(cityId: String, point: GeoPoint): LiveParking
 }
 
 interface GeocodingRepository {

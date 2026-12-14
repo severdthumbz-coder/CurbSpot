@@ -2,11 +2,13 @@ package com.curbspot.app.domain
 
 import com.curbspot.app.domain.logic.Approach
 import com.curbspot.app.domain.logic.Geo
+import com.curbspot.app.domain.logic.LiveMeters
 import com.curbspot.app.domain.model.ApproachStage
 import com.curbspot.app.domain.model.Destination
 import com.curbspot.app.domain.model.GeoPoint
 import com.curbspot.app.domain.model.LocationFix
 import com.curbspot.app.domain.model.Trip
+import com.curbspot.app.domain.repository.LiveParkingRepository
 import com.curbspot.app.domain.repository.LocationRepository
 import com.curbspot.app.domain.repository.SessionRepository
 import com.curbspot.app.domain.repository.StreetRepository
@@ -34,6 +36,7 @@ class HeadingTracker @Inject constructor(
     private val streets: StreetRepository,
     private val sessions: SessionRepository,
     private val clock: Clock,
+    private val liveParking: LiveParkingRepository,
 ) {
     private val state = MutableStateFlow<Trip?>(null)
     val trip = state.asStateFlow()
@@ -79,7 +82,11 @@ class HeadingTracker @Inject constructor(
                 announcer.progress(next)
                 if (stage != null) {
                     val reports = next.destination.segmentIds.mapNotNull { streets.report(it) }
-                    announcer.alert(next, stage, Approach.parkingSummary(reports))
+                    val destination = next.destination
+                    val live = liveParking.around(destination.cityId, destination.location)
+                    // Observed spaces come first; the estimate that follows may be simulated.
+                    val parking = listOfNotNull(LiveMeters.announcement(live), Approach.parkingSummary(reports))
+                    announcer.alert(next, stage, parking.joinToString(" "))
                 }
                 stage == ApproachStage.THERE
             }
