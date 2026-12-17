@@ -47,12 +47,25 @@ import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
 
 private const val NIGHT_STYLE = """[
- {"elementType":"geometry","stylers":[{"color":"#242f3e"}]},
- {"elementType":"labels.text.fill","stylers":[{"color":"#a9b4c2"}]},
- {"elementType":"labels.text.stroke","stylers":[{"color":"#242f3e"}]},
- {"featureType":"road","elementType":"geometry","stylers":[{"color":"#38414e"}]},
- {"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#746855"}]},
- {"featureType":"water","elementType":"geometry","stylers":[{"color":"#17263c"}]}
+ {"elementType":"geometry","stylers":[{"color":"#1c2634"}]},
+ {"elementType":"labels.text.fill","stylers":[{"color":"#b8c3d1"}]},
+ {"elementType":"labels.text.stroke","stylers":[{"color":"#141c27"},{"weight":3}]},
+ {"featureType":"landscape.natural","elementType":"geometry","stylers":[{"color":"#1c2634"}]},
+ {"featureType":"landscape.man_made","elementType":"geometry.fill","stylers":[{"color":"#2c394c"}]},
+ {"featureType":"landscape.man_made","elementType":"geometry.stroke","stylers":[{"color":"#3a495f"}]},
+ {"featureType":"poi","elementType":"geometry","stylers":[{"color":"#243245"}]},
+ {"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#1f3b34"}]},
+ {"featureType":"poi.park","elementType":"labels.text.fill","stylers":[{"color":"#8fc4b0"}]},
+ {"featureType":"road","elementType":"geometry.fill","stylers":[{"color":"#46536a"}]},
+ {"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#131a24"}]},
+ {"featureType":"road","elementType":"labels.text.fill","stylers":[{"color":"#d3dbe6"}]},
+ {"featureType":"road.arterial","elementType":"geometry.fill","stylers":[{"color":"#51607a"}]},
+ {"featureType":"road.highway","elementType":"geometry.fill","stylers":[{"color":"#7a6a50"}]},
+ {"featureType":"road.highway","elementType":"geometry.stroke","stylers":[{"color":"#2a2418"}]},
+ {"featureType":"transit.line","elementType":"geometry","stylers":[{"color":"#3d4f6b"}]},
+ {"featureType":"transit.station","elementType":"geometry","stylers":[{"color":"#34465f"}]},
+ {"featureType":"water","elementType":"geometry","stylers":[{"color":"#12233a"}]},
+ {"featureType":"water","elementType":"labels.text.fill","stylers":[{"color":"#6f8fb5"}]}
 ]"""
 
 private fun GeoPoint.toLatLng() = LatLng(lat, lng)
