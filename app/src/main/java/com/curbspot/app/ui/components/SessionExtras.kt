@@ -197,3 +197,41 @@ fun TemporarySign(
     }) { Text(if (session.tempSignPhoto == null) "Photograph the sign" else "Retake sign photo") }
     error?.let { Text(it) }
 }
+
+/**
+ * Asks for a date and then a time on [zone]'s clock. Only a time from [earliest] to [latest] is
+ * accepted; anything else goes to [onError] and nothing is picked.
+ */
+fun pickTimeBetween(
+    context: Context,
+    zone: ZoneId,
+    earliest: Instant,
+    latest: Instant,
+    onPicked: (Instant) -> Unit,
+    onError: (String) -> Unit,
+) {
+    val start = latest.atZone(zone)
+    DatePickerDialog(
+        context,
+        { _, year, month, day ->
+            TimePickerDialog(
+                context,
+                { _, hour, minute ->
+                    // The picker counts months from zero.
+                    val chosen = LocalDateTime.of(year, month + 1, day, hour, minute).atZone(zone).toInstant()
+                    when {
+                        chosen < earliest -> onError("That is before you parked.")
+                        chosen > latest -> onError("That time hasn't happened yet.")
+                        else -> onPicked(chosen)
+                    }
+                },
+                start.hour,
+                start.minute,
+                false,
+            ).show()
+        },
+        start.year,
+        start.monthValue - 1,
+        start.dayOfMonth,
+    ).show()
+}

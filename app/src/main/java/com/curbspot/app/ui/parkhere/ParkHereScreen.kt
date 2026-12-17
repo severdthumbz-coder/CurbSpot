@@ -1,5 +1,6 @@
 package com.curbspot.app.ui.parkhere
 
+import com.curbspot.app.ui.components.pickTimeBetween
 import com.curbspot.app.ui.components.TemporarySign
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,6 +75,7 @@ import com.curbspot.app.ui.permissions.rememberLocationRequest
 import com.curbspot.app.ui.permissions.rememberNotificationRequest
 import com.curbspot.app.ui.permissions.rememberPermissionStatus
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.delay
@@ -304,6 +306,9 @@ private fun ActiveSession(session: ParkingSession, viewModel: ParkHereViewModel)
     var cost by rememberSaveable(session.id) { mutableStateOf(Money.plain(session.costCents)) }
     var costStatus by remember { mutableStateOf<String?>(null) }
     var confirmEnd by rememberSaveable { mutableStateOf(false) }
+    // The time the car left, when the driver sets it themselves.
+    var endTime by remember { mutableStateOf<Instant?>(null) }
+    var endError by remember { mutableStateOf<String?>(null) }
 
     if (viewModel.blockedByActiveSession) {
         WarningCard("End this session before you start another one.")
@@ -418,6 +423,29 @@ private fun ActiveSession(session: ParkingSession, viewModel: ParkHereViewModel)
     }
 
     Button(onClick = { confirmEnd = true }, modifier = Modifier.fillMaxWidth()) { Text("End parking") }
+    OutlinedButton(
+        onClick = {
+            endError = null
+            pickTimeBetween(context, zone, session.startedAt, viewModel.now(), { endTime = it }, { endError = it })
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("End at a set time") }
+    Text("Use this if the car left earlier, for example if someone else moved it.")
+    endError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    endTime?.let { time ->
+        AlertDialog(
+            onDismissRequest = { endTime = null },
+            title = { Text("End at ${formatDateTime(time, zone)}?") },
+            text = { Text("The session is saved to history as ending then. Its reminders are cancelled.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    endTime = null
+                    viewModel.end(cost, time)
+                }) { Text("End parking") }
+            },
+            dismissButton = { TextButton(onClick = { endTime = null }) { Text("Cancel") } },
+        )
+    }
     if (confirmEnd) {
         AlertDialog(
             onDismissRequest = { confirmEnd = false },

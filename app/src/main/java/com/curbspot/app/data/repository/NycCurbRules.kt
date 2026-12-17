@@ -7,6 +7,7 @@ import com.curbspot.app.data.source.CurbRulesSource
 import com.curbspot.app.data.source.mock.MockCurbRulesSource
 import com.curbspot.app.domain.logic.Hydrant
 import com.curbspot.app.domain.logic.NycCurb
+import com.curbspot.app.domain.logic.Paging
 import com.curbspot.app.domain.logic.SuspensionCalendar
 import com.curbspot.app.domain.logic.SignRow
 import com.curbspot.app.domain.model.AlternateSideRule
@@ -81,7 +82,11 @@ class NycCurbRules @Inject constructor(
         cache[key]?.let { return it }
         return withContext(Dispatchers.IO) {
             val now = clock.instant()
-            val saved = store.load(cellX, cellY, now, FRESH)?.takeIf { it.hydrants != null }
+            // A copy without hydrants is used for a few minutes, so a hydrant outage does not
+            // download every sign again on each lookup.
+            val saved = store.load(cellX, cellY, now, FRESH)?.takeIf {
+                it.hydrants != null || Duration.between(it.savedAt, now) < HYDRANT_RETRY
+            }
             val found = saved ?: fetch(block.location, cellX, cellY)
                 // With no signal, an older copy or a neighbouring square still covers the block.
                 ?: store.load(cellX, cellY, now, KEPT, NEIGHBOUR_FEET)
@@ -149,14 +154,19 @@ class NycCurbRules @Inject constructor(
             "arrow_direction,distance_from_intersection,sign_x_coord,sign_y_coord"
         val where = "sign_x_coord between ${x - REACH_FEET} and ${x + REACH_FEET}" +
             " AND sign_y_coord between ${y - REACH_FEET} and ${y + REACH_FEET}"
-        val rows = JSONArray(
-            get(
-                "https://data.cityofnewyork.us/resource/nfid-uabd.json?%24select=$fields" +
-                    "&%24limit=8000&%24where=" + URLEncoder.encode(where, "UTF-8"),
-            ),
-        )
-        return (0 until rows.length()).mapNotNull { i ->
-            val row = rows.getJSONObject(i)
+        // Read in pages, in a fixed order. One capped request would cut a crowded square short
+        // without saying so, and the rules read from it would look complete.
+        val rows = Paging.all(PAGE_ROWS, MAX_ROWS) { offset ->
+            val page = JSONArray(
+                get(
+                    "https://data.cityofnewyork.us/resource/nfid-uabd.json?%24select=$fields" +
+                        "&%24order=%3Aid&%24limit=$PAGE_ROWS&%24offset=$offset" +
+                        "&%24where=" + URLEncoder.encode(where, "UTF-8"),
+                ),
+            )
+            (0 until page.length()).map { page.getJSONObject(it) }
+        } ?: throw IOException("Too many signs to trust")
+        return rows.mapNotNull { row ->
             SignRow(
                 onStreet = row.optString("on_street"),
                 fromStreet = row.optString("from_street"),
@@ -177,6 +187,9 @@ class NycCurbRules @Inject constructor(
         const val REACH_FEET = 1000
         const val NEIGHBOUR_FEET = 500
         const val HYDRANT_METERS = 250
+        const val PAGE_ROWS = 4000
+        const val MAX_ROWS = 20000
+        val HYDRANT_RETRY: Duration = Duration.ofMinutes(10)
         val FRESH: Duration = Duration.ofDays(7)
         val KEPT: Duration = Duration.ofDays(90)
     }

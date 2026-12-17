@@ -164,6 +164,22 @@ class SessionManagerTest {
         assertEquals(725L, sessions.get(id)!!.costCents)
     }
 
+    @Test fun `ending at a set time records that time, within the stay`() = runBlocking {
+        // The clock reads `now`, and the session started then, so only an earlier end is out of range.
+        val first = manager.start(draft.copy(startedAt = now.minusSeconds(7200)))!!
+        manager.end(null, now.minusSeconds(3600))
+        assertEquals(now.minusSeconds(3600), sessions.get(first)!!.endedAt)
+        assertNull(scheduler.expiry)
+
+        val second = manager.start(draft.copy(startedAt = now.minusSeconds(7200)))!!
+        manager.end(null, now.plusSeconds(600))
+        assertEquals(now, sessions.get(second)!!.endedAt)
+
+        val third = manager.start(draft.copy(startedAt = now.minusSeconds(7200)))!!
+        manager.end(null, now.minusSeconds(9000))
+        assertEquals(now.minusSeconds(7200), sessions.get(third)!!.endedAt)
+    }
+
     @Test fun `saved placeholder names are replaced once the street is known`() = runBlocking {
         val id = manager.start(draft.copy(address = "Demo street (destination block)"))!!
         val saved = MutableStateFlow(listOf(Favorite(1, null, "nyc", "Demo street (sample)", draft.location, now)))

@@ -1,5 +1,7 @@
 package com.curbspot.app
 
+import com.curbspot.app.domain.logic.NearAddress
+import com.curbspot.app.domain.logic.AddressPoint
 import com.curbspot.app.domain.logic.ReminderPlanner
 import com.curbspot.app.domain.logic.MoveBy
 import com.curbspot.app.domain.model.ParkingSession
@@ -191,6 +193,41 @@ class MoveByTest {
 
         val unsure = ShareMessage.parked(session.copy(signsRead = false), start)
         assert(unsure.endsWith("Expected by Mon, Dec 14, 7:57 AM")) { unsure }
+    }
+
+    @Test fun `a pin is placed in front of or across from the nearest building`() {
+        // An east-west street; the buildings on its south side are 8 m from the line.
+        val street = listOf(GeoPoint(40.6900, -73.9450), GeoPoint(40.6900, -73.9350))
+        fun at(lat: Double, lng: Double) = GeoPoint(lat, lng)
+        val south = 40.68993
+        val north = 40.69007
+        val buildings = listOf(
+            AddressPoint("236", "PULASKI ST", at(south, -73.94205)),
+            AddressPoint("238", "PULASKI ST", at(south, -73.94190)),
+            AddressPoint("240", "PULASKI ST", at(south, -73.94175)),
+            AddressPoint("237", "PULASKI ST", at(north, -73.94190)),
+            AddressPoint("12", "CLIFTON PL", at(north, -73.94600)),
+        )
+        fun say(lat: Double, lng: Double, side: StreetSide?) =
+            NearAddress.describe(at(lat, lng), side, buildings, street)
+
+        // On the same side as 237 and level with it.
+        assertEquals("In front of 237 Pulaski St", say(40.69004, -73.94190, StreetSide.NORTH))
+        // On the south curb, level with 238, even with the pin sitting in the road.
+        assertEquals("In front of 238 Pulaski St", say(40.69000, -73.94190, StreetSide.SOUTH))
+        // The north side has no building level with this pin, so it is across from one on the south.
+        assertEquals("Across from 240 Pulaski St", say(40.69004, -73.94172, StreetSide.NORTH))
+        // Too far along the street from any building to be in front of or across from it.
+        assertEquals("Near 240 Pulaski St", say(40.69004, -73.9413, StreetSide.NORTH))
+        // Without a chosen side, a pin on the line cannot be placed on one side.
+        assertEquals("Near 238 Pulaski St", say(40.69000, -73.94190, null))
+        assertEquals("In front of 238 Pulaski St", say(40.68995, -73.94190, null))
+        assertNull(NearAddress.describe(at(40.7, -73.9), null, buildings, street))
+        assertEquals("Near 238 Pulaski St", NearAddress.describe(at(40.69000, -73.94190), null, buildings.take(3), null))
+        assertEquals("Across from 238 Pulaski St, Brooklyn, NY 11206, USA",
+            NearAddress.withPlace("Across from 238 Pulaski St", "240 Pulaski St, Brooklyn, NY 11206, USA"))
+        assertEquals("Across from 238 Pulaski St", NearAddress.withPlace("Across from 238 Pulaski St", null))
+        assertEquals("1st Ave", NearAddress.tidy("1ST AVE"))
     }
 
     @Test fun `saved signs come back and can cover a neighbouring square`() {

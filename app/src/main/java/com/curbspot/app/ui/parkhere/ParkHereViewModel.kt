@@ -1,5 +1,6 @@
 package com.curbspot.app.ui.parkhere
 
+import com.curbspot.app.domain.logic.NearAddress
 import com.curbspot.app.domain.logic.ShareMessage
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
@@ -288,7 +289,18 @@ class ParkHereViewModel @Inject constructor(
 
     fun adjust(point: GeoPoint) {
         _form.update { it.copy(adjusted = point, error = null) }
-        viewModelScope.launch { describeCar() }
+        describeAgain()
+    }
+
+    private var describeJob: Job? = null
+
+    /** Waits for the pin to rest, and drops an older lookup so it cannot overwrite a newer one. */
+    private fun describeAgain() {
+        describeJob?.cancel()
+        describeJob = viewModelScope.launch {
+            delay(DESCRIBE_DELAY_MS)
+            describeCar()
+        }
     }
 
     /** Fills in the address from the car's position unless the driver typed one. */
@@ -296,7 +308,12 @@ class ParkHereViewModel @Inject constructor(
         val before = _form.value
         if (before.address.isNotBlank() && !before.addressIsAuto) return
         val point = before.adjusted ?: before.fix?.point ?: return
-        val address = geocoding.describe(point) ?: "Parked at %.5f, %.5f".format(point.lat, point.lng)
+        val geocoded = geocoding.describe(point)
+        val place = traffic.nearestAddress(point, before.side)
+        val address = when {
+            place != null -> NearAddress.withPlace(place, geocoded)
+            else -> geocoded ?: "Parked at %.5f, %.5f".format(point.lat, point.lng)
+        }
         _form.update {
             if (it.address.isBlank() || it.addressIsAuto) {
                 it.copy(address = address, addressIsAuto = true)
@@ -307,8 +324,11 @@ class ParkHereViewModel @Inject constructor(
     }
 
     fun setAddress(value: String) = _form.update { it.copy(address = value, addressIsAuto = false) }
-    fun setSide(side: StreetSide) =
+    fun setSide(side: StreetSide) {
         _form.update { it.copy(side = side, beforeLimit = false, error = null) }
+        // "In front of" and "across from" depend on the side.
+        describeAgain()
+    }
     fun setCost(value: String) = _form.update { it.copy(cost = value, error = null) }
     fun setUseSpotLocation(use: Boolean) = _form.update { it.copy(useSpotChoice = use, adjusted = null) }
     fun turnAround() =
@@ -422,8 +442,8 @@ class ParkHereViewModel @Inject constructor(
     }
 
     /** Ends the session; an unparsable cost keeps the last saved amount. */
-    fun end(costText: String) {
-        viewModelScope.launch { manager.end(Money.parseCents(costText)) }
+    fun end(costText: String, at: Instant? = null) {
+        viewModelScope.launch { manager.end(Money.parseCents(costText), at) }
     }
 
     fun now(): Instant = clock.instant()
@@ -436,5 +456,6 @@ class ParkHereViewModel @Inject constructor(
     companion object {
         const val MIN_MINUTES = 15
         const val MAX_MINUTES = 24 * 60
+        const val DESCRIBE_DELAY_MS = 400L
     }
 }

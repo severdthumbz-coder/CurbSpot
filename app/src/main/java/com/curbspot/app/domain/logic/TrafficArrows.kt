@@ -112,6 +112,10 @@ object TrafficArrows {
     private const val METERS_PER_FOOT = 0.3048
     private const val HALF_VEHICLE_METERS = 1.2
 
+    /** How far [point] is from the nearest part of [path], in metres. */
+    fun distanceToPath(point: GeoPoint, path: List<GeoPoint>): Double =
+        path.zipWithNext().minOfOrNull { (a, b) -> distanceToLeg(point, a, b) } ?: Double.MAX_VALUE
+
     private fun distanceToLeg(point: GeoPoint, a: GeoPoint, b: GeoPoint): Double {
         // Flat-earth metres around the point, which is ample over one block.
         val perLat = 111_320.0

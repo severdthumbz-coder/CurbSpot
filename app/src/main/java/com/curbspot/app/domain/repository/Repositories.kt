@@ -106,6 +106,12 @@ interface TrafficDirectionRepository {
      * known, moved against that curb. Null where the street's line is not known.
      */
     suspend fun parkedPlace(point: GeoPoint, heading: Double, side: StreetSide?): ParkedPlace? = null
+
+    /**
+     * Where [point] is in words, such as "In front of 238 Pulaski St", from the nearest recorded
+     * building addresses. Null where there is no data or no connection.
+     */
+    suspend fun nearestAddress(point: GeoPoint, side: StreetSide?): String? = null
 }
 
 interface LiveParkingRepository {

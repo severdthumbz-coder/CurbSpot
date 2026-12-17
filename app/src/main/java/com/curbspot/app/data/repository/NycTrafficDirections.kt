@@ -1,5 +1,7 @@
 package com.curbspot.app.data.repository
 
+import com.curbspot.app.domain.logic.AddressPoint
+import com.curbspot.app.domain.logic.NearAddress
 import com.curbspot.app.domain.model.StreetSide
 import com.curbspot.app.domain.model.StreetLine
 import com.curbspot.app.domain.model.ParkedPlace
@@ -30,6 +32,7 @@ class NycTrafficDirections @Inject constructor() : TrafficDirectionRepository {
 
     private val cache = ConcurrentHashMap<String, List<OneWayStreet>>()
     private val lineCache = ConcurrentHashMap<String, List<StreetLine>>()
+    private val addressCache = ConcurrentHashMap<String, List<AddressPoint>>()
 
     override suspend fun oneWayStreets(center: GeoPoint, radiusMeters: Int): List<OneWayStreet> {
         if (!covers(center)) return emptyList()
@@ -65,10 +68,38 @@ class NycTrafficDirections @Inject constructor() : TrafficDirectionRepository {
     }
 
     override suspend fun parkedPlace(point: GeoPoint, heading: Double, side: StreetSide?): ParkedPlace? {
+        val lines = streetLines(point) ?: return null
+        return TrafficArrows.parkedPlace(point, heading, side, lines)
+    }
+
+    override suspend fun nearestAddress(point: GeoPoint, side: StreetSide?): String? {
         if (!covers(point)) return null
-        // About 10 m squares: the answer only changes from one block to another.
+        val lines = streetLines(point)
+        // About 10 m squares, so nudging the pin or changing side does not download again.
         val key = String.format(Locale.US, "%.4f|%.4f", point.lat, point.lng)
-        val lines = lineCache[key] ?: withContext(Dispatchers.IO) {
+        val addresses = addressCache[key] ?: withContext(Dispatchers.IO) {
+            try {
+                addressRows(downloadAddresses(point)).also {
+                    if (addressCache.size > 200) addressCache.clear()
+                    addressCache[key] = it
+                }
+            } catch (e: IOException) {
+                null
+            } catch (e: JSONException) {
+                null
+            }
+        } ?: return null
+        // The street nearest the closest building, so a corner is not mistaken for the cross street.
+        val building = addresses.minByOrNull { TrafficArrows.distanceToPath(point, listOf(it.point)) }?.point
+        val line = building?.let { at -> lines?.minByOrNull { TrafficArrows.distanceToPath(at, it.path) }?.path }
+        return NearAddress.describe(point, side, addresses, line)
+    }
+
+    /** The lines of the streets about [point], kept for about 10 m squares. */
+    private suspend fun streetLines(point: GeoPoint): List<StreetLine>? {
+        if (!covers(point)) return null
+        val key = String.format(Locale.US, "%.4f|%.4f", point.lat, point.lng)
+        return lineCache[key] ?: withContext(Dispatchers.IO) {
             try {
                 // Two-way streets count here too; only their line matters, not their direction.
                 rows(download(point, SNAP_METERS, ALL_ROADS)).map { StreetLine(it.second, it.third) }.also {
@@ -80,8 +111,7 @@ class NycTrafficDirections @Inject constructor() : TrafficDirectionRepository {
             } catch (e: JSONException) {
                 null
             }
-        } ?: return null
-        return TrafficArrows.parkedPlace(point, heading, side, lines)
+        }
     }
 
     private fun covers(point: GeoPoint) = point.lat in 40.47..40.93 && point.lng in -74.27..-73.68
@@ -103,6 +133,41 @@ class NycTrafficDirections @Inject constructor() : TrafficDirectionRepository {
             return connection.inputStream.bufferedReader().use { it.readText() }
         } finally {
             connection.disconnect()
+        }
+    }
+
+    private fun downloadAddresses(center: GeoPoint): String {
+        val where = "within_circle(the_geom,${center.lat},${center.lng},${NearAddress.NEAR_METERS.toInt()})"
+        val url = URL(
+            "https://data.cityofnewyork.us/resource/uf93-f8nk.json" +
+                "?%24select=house_number,full_street_name,the_geom&%24limit=200&%24where=" +
+                URLEncoder.encode(where, "UTF-8"),
+        )
+        val connection = url.openConnection() as HttpURLConnection
+        connection.connectTimeout = 6_000
+        connection.readTimeout = 6_000
+        try {
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                throw IOException("NYC Open Data answered ${connection.responseCode}")
+            }
+            return connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun addressRows(body: String): List<AddressPoint> {
+        val rows = JSONArray(body)
+        return (0 until rows.length()).mapNotNull { i ->
+            val row = rows.getJSONObject(i)
+            val number = row.optString("house_number").trim()
+            val street = row.optString("full_street_name").trim()
+            val pair = row.optJSONObject("the_geom")?.optJSONArray("coordinates")
+            if (number.isEmpty() || street.isEmpty() || pair == null || pair.length() < 2) {
+                null
+            } else {
+                AddressPoint(number, street, GeoPoint(pair.getDouble(1), pair.getDouble(0)))
+            }
         }
     }
 

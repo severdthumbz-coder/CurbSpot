@@ -116,11 +116,17 @@ class ParkingSessionManager @Inject constructor(
         Unit
     }
 
-    suspend fun end(costCents: Long?) = lock.withLock {
+    /**
+     * Ends the session now, or at [at] if the car left earlier, such as when someone else moved it.
+     * A time outside the stay is brought back into it.
+     */
+    suspend fun end(costCents: Long?, at: Instant? = null) = lock.withLock {
         val active = sessions.activeNow() ?: return@withLock
+        val now = clock.instant()
+        val endedAt = at?.coerceIn(active.startedAt, now) ?: now
         scheduler.cancel(active.id)
         notifier.clear(active.id)
-        sessions.update(active.copy(endedAt = clock.instant(), costCents = costCents ?: active.costCents))
+        sessions.update(active.copy(endedAt = endedAt, costCents = costCents ?: active.costCents))
     }
 
     /** Re-creates alarms and the ongoing notification after reboot, update or a permission change. */
