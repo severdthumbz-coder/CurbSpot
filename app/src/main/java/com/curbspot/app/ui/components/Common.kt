@@ -28,10 +28,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.curbspot.app.ui.theme.LocalDarkTheme
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -111,7 +113,19 @@ fun ScreenBar(
     onBack: (() -> Unit)? = null,
     actions: @Composable () -> Unit = {},
 ) {
+    // The tab's colour: solid in the light theme, a deep tint in the dark one.
+    val scheme = MaterialTheme.colorScheme
+    val dark = LocalDarkTheme.current
+    val bar = if (dark) scheme.primaryContainer else scheme.primary
+    val onBar = if (dark) scheme.onPrimaryContainer else scheme.onPrimary
     TopAppBar(
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = bar,
+            scrolledContainerColor = bar,
+            titleContentColor = onBar,
+            navigationIconContentColor = onBar,
+            actionIconContentColor = onBar,
+        ),
         title = { Text(title, maxLines = 1) },
         navigationIcon = {
             if (onBack != null) {

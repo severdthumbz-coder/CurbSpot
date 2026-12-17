@@ -14,16 +14,19 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -41,6 +44,9 @@ import com.curbspot.app.ui.search.SearchScreen
 import com.curbspot.app.ui.settings.SettingsScreen
 import com.curbspot.app.ui.spot.SpotDetailsScreen
 import com.curbspot.app.ui.stats.AreaStatsScreen
+import com.curbspot.app.ui.theme.AccentTheme
+import com.curbspot.app.ui.theme.TabAccent
+import com.curbspot.app.ui.theme.accentSet
 import com.curbspot.app.ui.tour.TourArea
 import com.curbspot.app.ui.tour.TourCard
 import com.curbspot.app.ui.tour.tourAreaAt
@@ -77,14 +83,20 @@ object Routes {
     )
 }
 
-private data class Tab(val route: String, val target: String, val label: String, val icon: ImageVector)
+private data class Tab(
+    val route: String,
+    val target: String,
+    val label: String,
+    val icon: ImageVector,
+    val accent: TabAccent,
+)
 
 private val tabs = listOf(
-    Tab(Routes.SEARCH, Routes.SEARCH, "Search", Icons.Default.Search),
-    Tab(Routes.PARK, "park", "Parking", Icons.Default.LocalParking),
-    Tab(Routes.HISTORY, Routes.HISTORY, "History", Icons.Default.History),
-    Tab(Routes.FAVORITES, Routes.FAVORITES, "Favorites", Icons.Default.Favorite),
-    Tab(Routes.VEHICLE, Routes.VEHICLE, "Vehicle", Icons.Default.DirectionsCar),
+    Tab(Routes.SEARCH, Routes.SEARCH, "Search", Icons.Default.Search, TabAccent.SEARCH),
+    Tab(Routes.PARK, "park", "Parking", Icons.Default.LocalParking, TabAccent.PARKING),
+    Tab(Routes.HISTORY, Routes.HISTORY, "History", Icons.Default.History, TabAccent.HISTORY),
+    Tab(Routes.FAVORITES, Routes.FAVORITES, "Favorites", Icons.Default.Favorite, TabAccent.FAVORITES),
+    Tab(Routes.VEHICLE, Routes.VEHICLE, "Vehicle", Icons.Default.DirectionsCar, TabAccent.VEHICLE),
 )
 
 private fun NavHostController.openTab(target: String) = navigate(target) {
@@ -108,6 +120,10 @@ fun AppRoot(
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.destination?.route
+    // Screens opened from a tab, such as spot details or settings, keep that tab's colour.
+    var lastAccent by rememberSaveable { mutableStateOf(TabAccent.SEARCH) }
+    val accent = tabs.firstOrNull { it.route == current }?.accent ?: lastAccent
+    LaunchedEffect(accent) { lastAccent = accent }
 
     LaunchedEffect(pendingRoute) {
         if (pendingRoute != null) {
@@ -140,61 +156,70 @@ fun AppRoot(
         bottomBar = {
             NavigationBar {
                 tabs.forEach { tab ->
+                    // Each tab lights up in its own colour.
+                    val own = accentSet(tab.accent)
                     NavigationBarItem(
                         selected = current == tab.route,
                         onClick = { nav.openTab(tab.target) },
                         icon = { Icon(tab.icon, contentDescription = null) },
                         label = { Text(tab.label, maxLines = 1) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Color(own.onContainer),
+                            selectedTextColor = Color(own.primary),
+                            indicatorColor = Color(own.container),
+                        ),
                     )
                 }
             }
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-            NavHost(
-                navController = nav,
-                startDestination = Routes.SEARCH,
-            ) {
-                composable(Routes.SEARCH) {
-                    SearchScreen(
-                        onOpenSpot = { id, label -> nav.navigate(Routes.spot(id, label)) },
-                        onOpenStats = { city, point, street -> nav.navigate(Routes.stats(city, point, street)) },
-                        onOpenSettings = { nav.navigate(Routes.SETTINGS) },
-                    )
-                }
-                composable(
-                    Routes.PARK,
-                    arguments = listOf(optional("segmentId"), optional("historyId"), optional("label")),
+            AccentTheme(accent) {
+                NavHost(
+                    navController = nav,
+                    startDestination = Routes.SEARCH,
                 ) {
-                    ParkHereScreen(onFindSpot = { nav.openTab(Routes.SEARCH) })
-                }
-                composable(Routes.HISTORY) {
-                    HistoryScreen(
-                        onParkAgain = { nav.navigate(Routes.park(historyId = it)) },
-                    )
-                }
-                composable(Routes.FAVORITES) {
-                    FavoritesScreen(
-                        onOpenSpot = { id, label -> nav.navigate(Routes.spot(id, label)) },
-                        onFindParking = { nav.openTab(Routes.SEARCH) },
-                    )
-                }
-                composable(Routes.VEHICLE) { VehicleScreen() }
-                composable(Routes.SETTINGS) { SettingsScreen(onBack = { nav.popBackStack() }) }
-                composable(Routes.SPOT, arguments = listOf(optional("segmentId"), optional("label"))) {
-                    SpotDetailsScreen(
-                        onBack = { nav.popBackStack() },
-                        onParkHere = { id, label -> nav.navigate(Routes.park(segmentId = id, label = label)) },
-                    )
-                }
-                composable(
-                    Routes.STATS,
-                    arguments = listOf(optional("cityId"), optional("lat"), optional("lng"), optional("street")),
-                ) {
-                    AreaStatsScreen(
-                        onBack = { nav.popBackStack() },
-                        onOpenSpot = { nav.navigate(Routes.spot(it)) },
-                    )
+                    composable(Routes.SEARCH) {
+                        SearchScreen(
+                            onOpenSpot = { id, label -> nav.navigate(Routes.spot(id, label)) },
+                            onOpenStats = { city, point, street -> nav.navigate(Routes.stats(city, point, street)) },
+                            onOpenSettings = { nav.navigate(Routes.SETTINGS) },
+                        )
+                    }
+                    composable(
+                        Routes.PARK,
+                        arguments = listOf(optional("segmentId"), optional("historyId"), optional("label")),
+                    ) {
+                        ParkHereScreen(onFindSpot = { nav.openTab(Routes.SEARCH) })
+                    }
+                    composable(Routes.HISTORY) {
+                        HistoryScreen(
+                            onParkAgain = { nav.navigate(Routes.park(historyId = it)) },
+                        )
+                    }
+                    composable(Routes.FAVORITES) {
+                        FavoritesScreen(
+                            onOpenSpot = { id, label -> nav.navigate(Routes.spot(id, label)) },
+                            onFindParking = { nav.openTab(Routes.SEARCH) },
+                        )
+                    }
+                    composable(Routes.VEHICLE) { VehicleScreen() }
+                    composable(Routes.SETTINGS) { SettingsScreen(onBack = { nav.popBackStack() }) }
+                    composable(Routes.SPOT, arguments = listOf(optional("segmentId"), optional("label"))) {
+                        SpotDetailsScreen(
+                            onBack = { nav.popBackStack() },
+                            onParkHere = { id, label -> nav.navigate(Routes.park(segmentId = id, label = label)) },
+                        )
+                    }
+                    composable(
+                        Routes.STATS,
+                        arguments = listOf(optional("cityId"), optional("lat"), optional("lng"), optional("street")),
+                    ) {
+                        AreaStatsScreen(
+                            onBack = { nav.popBackStack() },
+                            onOpenSpot = { nav.navigate(Routes.spot(it)) },
+                        )
+                    }
                 }
             }
             if (showTour) {
