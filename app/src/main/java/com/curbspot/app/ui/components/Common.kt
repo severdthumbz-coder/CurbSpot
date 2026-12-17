@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.curbspot.app.domain.logic.Urgency
 import com.curbspot.app.ui.theme.LocalDarkTheme
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
@@ -153,12 +154,15 @@ fun Section(title: String, modifier: Modifier = Modifier, content: @Composable C
 }
 
 @Composable
-fun WarningCard(text: String, modifier: Modifier = Modifier) {
-    Card(
-        modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-    ) {
-        Text(text, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer)
+fun WarningCard(text: String, modifier: Modifier = Modifier, urgency: Urgency = Urgency.NOW) {
+    val scheme = MaterialTheme.colorScheme
+    val (background, foreground) = when (urgency) {
+        Urgency.NOW -> scheme.errorContainer to scheme.onErrorContainer
+        Urgency.SOON -> scheme.tertiaryContainer to scheme.onTertiaryContainer
+        Urgency.INFO -> scheme.primaryContainer to scheme.onPrimaryContainer
+    }
+    Card(modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = background)) {
+        Text(text, Modifier.padding(12.dp), color = foreground)
     }
 }
 
@@ -173,9 +177,10 @@ fun DemoDataNotice(modifier: Modifier = Modifier, liveMeters: Boolean = false, p
             "Demo data: availability and rules are simulated. Always follow posted signs."
         },
         modifier = modifier.fillMaxWidth()
-            .background(MaterialTheme.colorScheme.tertiaryContainer)
+            // A soft tint, so the notice is seen without a heavy strip under the map.
+            .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f))
             .padding(horizontal = 16.dp, vertical = 6.dp),
-        color = MaterialTheme.colorScheme.onTertiaryContainer,
+        color = MaterialTheme.colorScheme.onSurface,
         style = MaterialTheme.typography.labelMedium,
     )
 }

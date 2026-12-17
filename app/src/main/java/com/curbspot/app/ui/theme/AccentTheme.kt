@@ -19,6 +19,9 @@ fun AccentTheme(accent: TabAccent, content: @Composable () -> Unit) {
             onPrimary = Color(set.onPrimary),
             primaryContainer = Color(set.container),
             onPrimaryContainer = Color(set.onContainer),
+            // Selected chips and similar controls take the tab's tint too.
+            secondaryContainer = Color(set.container),
+            onSecondaryContainer = Color(set.onContainer),
         ),
         shapes = MaterialTheme.shapes,
         typography = MaterialTheme.typography,

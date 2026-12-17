@@ -351,6 +351,7 @@ private fun ActiveSession(session: ParkingSession, viewModel: ParkHereViewModel)
                 move.reason == MoveReason.TIME_LIMIT -> "The posted time limit ran out at $time."
                 else -> "Signs on your side don't allow parking now (${move.reason.label}). Check them."
             },
+            urgency = MoveByRules.urgency(move.at, now),
         )
     } else if (session.signsRead) {
         Text("The signs read on your side set no time to move by.")

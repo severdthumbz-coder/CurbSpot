@@ -34,7 +34,20 @@ data class CurbTerms(
  * to pick one stretch of curb, so every rule on its side counts, which can only make this earlier
  * than it needs to be.
  */
+/** How loudly a move-by message should speak: calm, soon, or now. */
+enum class Urgency { INFO, SOON, NOW }
+
 object MoveByRules {
+
+    /** Within this long of the limit, the message turns from calm to a warning. */
+    val SOON_WITHIN: Duration = Duration.ofHours(1)
+
+    /** Red only once the limit has arrived; a limit hours away is information, not an alarm. */
+    fun urgency(at: Instant, now: Instant): Urgency = when {
+        at <= now -> Urgency.NOW
+        Duration.between(now, at) <= SOON_WITHIN -> Urgency.SOON
+        else -> Urgency.INFO
+    }
 
     /** How far ahead of the legal limit a driver is offered to leave. */
     val LEAVE_EARLY: Duration = Duration.ofMinutes(10)
