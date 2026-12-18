@@ -82,6 +82,41 @@ private const val NIGHT_STYLE = """[
  {"featureType":"water","elementType":"labels.text.fill","stylers":[{"color":"#7a9cc4"}]}
 ]"""
 
+/**
+ * Zoomed right in on a curb, the flat colours above hide the buildings and the street edge. Light
+ * mode uses Google's own drawing there; dark mode gets sharper building outlines.
+ */
+private const val CLOSE_NIGHT_STYLE = """[
+ {"elementType":"geometry","stylers":[{"color":"#1d2430"}]},
+ {"elementType":"labels.text.fill","stylers":[{"color":"#f1f3f5"}]},
+ {"elementType":"labels.text.stroke","stylers":[{"color":"#0e0f12"},{"weight":4}]},
+ {"featureType":"administrative","elementType":"geometry.stroke","stylers":[{"color":"#3a404a"}]},
+ {"featureType":"administrative.neighborhood","elementType":"labels.text.fill","stylers":[{"color":"#e6e8eb"}]},
+ {"featureType":"landscape.natural","elementType":"geometry","stylers":[{"color":"#1d2430"}]},
+ {"featureType":"landscape.man_made","elementType":"geometry.fill","stylers":[{"color":"#2c3649"}]},
+ {"featureType":"landscape.man_made","elementType":"geometry.stroke","stylers":[{"color":"#8496b0"},{"weight":1.2}]},
+ {"featureType":"poi","elementType":"geometry","stylers":[{"color":"#262a31"}]},
+ {"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#1e4a37"}]},
+ {"featureType":"poi.park","elementType":"labels.text.fill","stylers":[{"color":"#8fd1b0"}]},
+ {"featureType":"poi.medical","elementType":"geometry","stylers":[{"color":"#5b2a3c"}]},
+ {"featureType":"poi.medical","elementType":"labels.text.fill","stylers":[{"color":"#ff7b8a"}]},
+ {"featureType":"poi.school","elementType":"geometry","stylers":[{"color":"#44382a"}]},
+ {"featureType":"poi.attraction","elementType":"labels.text.fill","stylers":[{"color":"#c9a6ff"}]},
+ {"featureType":"poi.government","elementType":"labels.text.fill","stylers":[{"color":"#86c4ff"}]},
+ {"featureType":"poi.business","elementType":"labels.text.fill","stylers":[{"color":"#f1f3f5"}]},
+ {"featureType":"poi.sports_complex","elementType":"geometry","stylers":[{"color":"#1e4a37"}]},
+ {"featureType":"road","elementType":"geometry.fill","stylers":[{"color":"#4a5b6c"}]},
+ {"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#101216"}]},
+ {"featureType":"road","elementType":"labels.text.fill","stylers":[{"color":"#ffffff"}]},
+ {"featureType":"road.arterial","elementType":"geometry.fill","stylers":[{"color":"#5d7385"}]},
+ {"featureType":"road.highway","elementType":"geometry.fill","stylers":[{"color":"#7a8f9f"}]},
+ {"featureType":"road.highway","elementType":"geometry.stroke","stylers":[{"color":"#101216"}]},
+ {"featureType":"transit.line","elementType":"geometry","stylers":[{"color":"#3d4f6b"}]},
+ {"featureType":"transit.station","elementType":"geometry","stylers":[{"color":"#34465f"}]},
+ {"featureType":"water","elementType":"geometry","stylers":[{"color":"#16304e"}]},
+ {"featureType":"water","elementType":"labels.text.fill","stylers":[{"color":"#7a9cc4"}]}
+]"""
+
 private const val DAY_STYLE = """[
  {"elementType":"geometry","stylers":[{"color":"#dfe0e0"}]},
  {"elementType":"labels.text.fill","stylers":[{"color":"#1c1e21"}]},
@@ -188,6 +223,7 @@ fun ParkingMap(
     val pin = remember { ContextCompat.getDrawable(context, R.drawable.ic_pushpin)!!.toBitmap() }
     val flag = remember { ContextCompat.getDrawable(context, R.drawable.ic_destination)!!.toBitmap() }
 
+    val closeUp = zoom >= CLOSE_UP_ZOOM
     // A map that never draws leaves a blank card; say so instead, after a fair wait.
     var mapLoaded by remember { mutableStateOf(false) }
     var gaveUp by remember { mutableStateOf(false) }
@@ -205,7 +241,12 @@ fun ParkingMap(
                 gaveUp = false
             },
             properties = MapProperties(
-                mapStyleOptions = MapStyleOptions(if (dark) NIGHT_STYLE else DAY_STYLE),
+                mapStyleOptions = when {
+                    closeUp && !dark -> null
+                    closeUp -> MapStyleOptions(CLOSE_NIGHT_STYLE)
+                    dark -> MapStyleOptions(NIGHT_STYLE)
+                    else -> MapStyleOptions(DAY_STYLE)
+                },
                 isTrafficEnabled = traffic,
             ),
             uiSettings = MapUiSettings(
@@ -333,6 +374,7 @@ private const val VACANT_COLOR = 0xFF2E7D32.toInt()
 private const val TAKEN_COLOR = 0xFF757575.toInt()
 
 private const val ZOOM = 15f
+private const val CLOSE_UP_ZOOM = 18f
 private const val FOLLOW_ZOOM = 17f
 private const val FOLLOW_MILLIS = 600
 private const val LOAD_WAIT_MILLIS = 10_000L
