@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import com.curbspot.app.BuildConfig
@@ -46,26 +47,70 @@ import com.google.maps.android.compose.Marker
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
 
+/**
+ * Both styles follow a car navigation display: roads stand out on a quiet ground, buildings and
+ * parks show, and hospitals, sights, government and shops each have their own label colour.
+ */
 private const val NIGHT_STYLE = """[
- {"elementType":"geometry","stylers":[{"color":"#1c2634"}]},
- {"elementType":"labels.text.fill","stylers":[{"color":"#b8c3d1"}]},
- {"elementType":"labels.text.stroke","stylers":[{"color":"#141c27"},{"weight":3}]},
- {"featureType":"landscape.natural","elementType":"geometry","stylers":[{"color":"#1c2634"}]},
- {"featureType":"landscape.man_made","elementType":"geometry.fill","stylers":[{"color":"#2c394c"}]},
- {"featureType":"landscape.man_made","elementType":"geometry.stroke","stylers":[{"color":"#3a495f"}]},
- {"featureType":"poi","elementType":"geometry","stylers":[{"color":"#243245"}]},
- {"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#1f3b34"}]},
- {"featureType":"poi.park","elementType":"labels.text.fill","stylers":[{"color":"#8fc4b0"}]},
- {"featureType":"road","elementType":"geometry.fill","stylers":[{"color":"#46536a"}]},
- {"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#131a24"}]},
- {"featureType":"road","elementType":"labels.text.fill","stylers":[{"color":"#d3dbe6"}]},
- {"featureType":"road.arterial","elementType":"geometry.fill","stylers":[{"color":"#51607a"}]},
- {"featureType":"road.highway","elementType":"geometry.fill","stylers":[{"color":"#7a6a50"}]},
- {"featureType":"road.highway","elementType":"geometry.stroke","stylers":[{"color":"#2a2418"}]},
+ {"elementType":"geometry","stylers":[{"color":"#1b1d22"}]},
+ {"elementType":"labels.text.fill","stylers":[{"color":"#f1f3f5"}]},
+ {"elementType":"labels.text.stroke","stylers":[{"color":"#0e0f12"},{"weight":4}]},
+ {"featureType":"administrative","elementType":"geometry.stroke","stylers":[{"color":"#3a404a"}]},
+ {"featureType":"administrative.neighborhood","elementType":"labels.text.fill","stylers":[{"color":"#e6e8eb"}]},
+ {"featureType":"landscape.natural","elementType":"geometry","stylers":[{"color":"#1b1d22"}]},
+ {"featureType":"landscape.man_made","elementType":"geometry.fill","stylers":[{"color":"#3a392d"}]},
+ {"featureType":"landscape.man_made","elementType":"geometry.stroke","stylers":[{"color":"#4d4c3b"}]},
+ {"featureType":"poi","elementType":"geometry","stylers":[{"color":"#262a31"}]},
+ {"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#1e4a37"}]},
+ {"featureType":"poi.park","elementType":"labels.text.fill","stylers":[{"color":"#8fd1b0"}]},
+ {"featureType":"poi.medical","elementType":"geometry","stylers":[{"color":"#5b2a3c"}]},
+ {"featureType":"poi.medical","elementType":"labels.text.fill","stylers":[{"color":"#ff7b8a"}]},
+ {"featureType":"poi.school","elementType":"geometry","stylers":[{"color":"#44382a"}]},
+ {"featureType":"poi.attraction","elementType":"labels.text.fill","stylers":[{"color":"#c9a6ff"}]},
+ {"featureType":"poi.government","elementType":"labels.text.fill","stylers":[{"color":"#86c4ff"}]},
+ {"featureType":"poi.business","elementType":"labels.text.fill","stylers":[{"color":"#f1f3f5"}]},
+ {"featureType":"poi.sports_complex","elementType":"geometry","stylers":[{"color":"#1e4a37"}]},
+ {"featureType":"road","elementType":"geometry.fill","stylers":[{"color":"#4a5b6c"}]},
+ {"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#101216"}]},
+ {"featureType":"road","elementType":"labels.text.fill","stylers":[{"color":"#ffffff"}]},
+ {"featureType":"road.arterial","elementType":"geometry.fill","stylers":[{"color":"#5d7385"}]},
+ {"featureType":"road.highway","elementType":"geometry.fill","stylers":[{"color":"#7a8f9f"}]},
+ {"featureType":"road.highway","elementType":"geometry.stroke","stylers":[{"color":"#101216"}]},
  {"featureType":"transit.line","elementType":"geometry","stylers":[{"color":"#3d4f6b"}]},
  {"featureType":"transit.station","elementType":"geometry","stylers":[{"color":"#34465f"}]},
- {"featureType":"water","elementType":"geometry","stylers":[{"color":"#12233a"}]},
- {"featureType":"water","elementType":"labels.text.fill","stylers":[{"color":"#6f8fb5"}]}
+ {"featureType":"water","elementType":"geometry","stylers":[{"color":"#16304e"}]},
+ {"featureType":"water","elementType":"labels.text.fill","stylers":[{"color":"#7a9cc4"}]}
+]"""
+
+private const val DAY_STYLE = """[
+ {"elementType":"geometry","stylers":[{"color":"#dfe0e0"}]},
+ {"elementType":"labels.text.fill","stylers":[{"color":"#1c1e21"}]},
+ {"elementType":"labels.text.stroke","stylers":[{"color":"#ffffff"},{"weight":3}]},
+ {"featureType":"administrative","elementType":"geometry.stroke","stylers":[{"color":"#c2c5c8"}]},
+ {"featureType":"administrative.neighborhood","elementType":"labels.text.fill","stylers":[{"color":"#2b2d31"}]},
+ {"featureType":"landscape.natural","elementType":"geometry","stylers":[{"color":"#dfe0e0"}]},
+ {"featureType":"landscape.man_made","elementType":"geometry.fill","stylers":[{"color":"#d1d2d2"}]},
+ {"featureType":"landscape.man_made","elementType":"geometry.stroke","stylers":[{"color":"#bfc2c4"}]},
+ {"featureType":"poi","elementType":"geometry","stylers":[{"color":"#d6d8d8"}]},
+ {"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#b9d99d"}]},
+ {"featureType":"poi.park","elementType":"labels.text.fill","stylers":[{"color":"#3f7a3a"}]},
+ {"featureType":"poi.medical","elementType":"geometry","stylers":[{"color":"#efd3db"}]},
+ {"featureType":"poi.medical","elementType":"labels.text.fill","stylers":[{"color":"#b3263f"}]},
+ {"featureType":"poi.school","elementType":"geometry","stylers":[{"color":"#ecdfc9"}]},
+ {"featureType":"poi.attraction","elementType":"labels.text.fill","stylers":[{"color":"#6a3fb3"}]},
+ {"featureType":"poi.government","elementType":"labels.text.fill","stylers":[{"color":"#2a4aa0"}]},
+ {"featureType":"poi.business","elementType":"labels.text.fill","stylers":[{"color":"#1c1e21"}]},
+ {"featureType":"poi.sports_complex","elementType":"geometry","stylers":[{"color":"#b9d99d"}]},
+ {"featureType":"road","elementType":"geometry.fill","stylers":[{"color":"#ffffff"}]},
+ {"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#c4c7ca"}]},
+ {"featureType":"road","elementType":"labels.text.fill","stylers":[{"color":"#1c1e21"}]},
+ {"featureType":"road.arterial","elementType":"geometry.fill","stylers":[{"color":"#fbfaf6"}]},
+ {"featureType":"road.highway","elementType":"geometry.fill","stylers":[{"color":"#f4eede"}]},
+ {"featureType":"road.highway","elementType":"geometry.stroke","stylers":[{"color":"#c9c2ac"}]},
+ {"featureType":"transit.line","elementType":"geometry","stylers":[{"color":"#c3c9d6"}]},
+ {"featureType":"transit.station","elementType":"geometry","stylers":[{"color":"#cdd3df"}]},
+ {"featureType":"water","elementType":"geometry","stylers":[{"color":"#a9c1ea"}]},
+ {"featureType":"water","elementType":"labels.text.fill","stylers":[{"color":"#4a6a9c"}]}
 ]"""
 
 private fun GeoPoint.toLatLng() = LatLng(lat, lng)
@@ -108,6 +153,8 @@ fun ParkingMap(
     userHeading: Double? = null,
     /** Metered spaces with a live sensor, drawn as dots: green when vacant, grey when taken. */
     meters: List<LiveSpace> = emptyList(),
+    /** Live traffic on the roads. The Maps SDK includes it at no extra charge. */
+    traffic: Boolean = false,
 ) {
     val context = LocalContext.current
     val dark = LocalDarkTheme.current
@@ -141,11 +188,26 @@ fun ParkingMap(
     val pin = remember { ContextCompat.getDrawable(context, R.drawable.ic_pushpin)!!.toBitmap() }
     val flag = remember { ContextCompat.getDrawable(context, R.drawable.ic_destination)!!.toBitmap() }
 
+    // A map that never draws leaves a blank card; say so instead, after a fair wait.
+    var mapLoaded by remember { mutableStateOf(false) }
+    var gaveUp by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(LOAD_WAIT_MILLIS)
+        if (!mapLoaded) gaveUp = true
+    }
+
     Box(modifier) {
         GoogleMap(
             modifier = Modifier.fillMaxSize(),
             cameraPositionState = camera,
-            properties = MapProperties(mapStyleOptions = if (dark) MapStyleOptions(NIGHT_STYLE) else null),
+            onMapLoaded = {
+                mapLoaded = true
+                gaveUp = false
+            },
+            properties = MapProperties(
+                mapStyleOptions = MapStyleOptions(if (dark) NIGHT_STYLE else DAY_STYLE),
+                isTrafficEnabled = traffic,
+            ),
             uiSettings = MapUiSettings(
                 zoomControlsEnabled = interactive,
                 scrollGesturesEnabled = interactive,
@@ -235,6 +297,15 @@ fun ParkingMap(
                 )
             }
         }
+        if (BuildConfig.HAS_MAPS_KEY && gaveUp && !mapLoaded) {
+            Surface(Modifier.align(Alignment.Center).padding(16.dp)) {
+                Text(
+                    "The map didn't load. Check your connection and reopen this screen. " +
+                        "If it keeps happening, Google may not be accepting this build's Maps key.",
+                    Modifier.padding(12.dp),
+                )
+            }
+        }
         if (!BuildConfig.HAS_MAPS_KEY) {
             Surface(Modifier.align(Alignment.Center).padding(16.dp)) {
                 Text("Add MAPS_API_KEY to local.properties to see map tiles.", Modifier.padding(12.dp))
@@ -264,6 +335,7 @@ private const val TAKEN_COLOR = 0xFF757575.toInt()
 private const val ZOOM = 15f
 private const val FOLLOW_ZOOM = 17f
 private const val FOLLOW_MILLIS = 600
+private const val LOAD_WAIT_MILLIS = 10_000L
 
 /** Close enough to tell one end of a block, and one curb, from the other. */
 const val CURB_ZOOM = 19f

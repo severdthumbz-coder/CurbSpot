@@ -219,6 +219,7 @@ fun SearchScreen(
                 driving = state.trip != null,
                 userHeading = state.trip?.heading,
                 meters = liveBlocks.flatMap { it.spaces },
+                traffic = true,
             )
         }
         DemoDataNotice(
