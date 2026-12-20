@@ -11,6 +11,31 @@ Kotlin, Jetpack Compose, Google Maps, MVVM, Room, Hilt, AlarmManager, WorkManage
 > York curb rules, which are read from the city's sign data (see "Posted rules"). How full a curb is
 > remains simulated everywhere else.
 
+## What it does
+
+- **Move-by time:** reads NYC's posted parking signs for the side of the street you chose and shows
+  when you must move (street cleaning, timed bans, posted time limits). NYC 311 street-cleaning
+  suspensions are taken into account. The time is shown only when every sign on that stretch was read.
+- **Park here:** records your spot from GPS, shows the nearest address ("in front of" or "across
+  from"), lets you adjust the pin, add a note and photo, and draws your chosen vehicle against the
+  curb on the correct side.
+- **Reminders:** alerts before you have to move, with your own leave-by time, a temporary-sign
+  option, and an "end at a set time" option for when someone else moved the car.
+- **Find and share your car:** navigate back to it, share the location with the photo, and browse a
+  history of past spots.
+- **Search and drive:** find parking near an address, store or landmark, follow your position while
+  driving, and save home, work and favorites.
+- **Maps:** one-way street arrows, live traffic, and light and dark map styles.
+
+### Data sources
+
+| | |
+|---|---|
+| **Real** | NYC Open Data (parking signs, fire hydrants, street centerlines and one-way direction, address points); NYC 311 street-cleaning suspensions; live Los Angeles meter sensors (LADOT) |
+| **Simulated** | How full a curb is; San Francisco and Los Angeles parking rules; zone IDs |
+
+Always follow the signs posted on the street.
+
 ## Setup
 
 1. Install a current Android Studio with the Android SDK Platform 36. Use JDK 17 to 24; Gradle 8.14 does not run on Java 25.

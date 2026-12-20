@@ -190,6 +190,8 @@ fun ParkingMap(
     meters: List<LiveSpace> = emptyList(),
     /** Live traffic on the roads. The Maps SDK includes it at no extra charge. */
     traffic: Boolean = false,
+    /** When set, tapping the pushpin offers "Park here" once the map is zoomed in. */
+    onParkHere: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val dark = LocalDarkTheme.current
@@ -322,6 +324,12 @@ fun ParkingMap(
                 Marker(
                     state = rememberUpdatedMarkerState(position = userLocation.toLatLng()),
                     title = "You are here",
+                    snippet = if (onParkHere != null && camera.position.zoom >= PARK_HERE_ZOOM) {
+                        "Tap here to park here"
+                    } else {
+                        null
+                    },
+                    onInfoWindowClick = { onParkHere?.invoke() },
                     icon = BitmapDescriptorFactory.fromBitmap(pin),
                     anchor = Offset(0.5f, 1f),
                     zIndex = 2f,
@@ -375,6 +383,7 @@ private const val TAKEN_COLOR = 0xFF757575.toInt()
 
 private const val ZOOM = 15f
 private const val CLOSE_UP_ZOOM = 18f
+private const val PARK_HERE_ZOOM = 16.5f
 private const val FOLLOW_ZOOM = 17f
 private const val FOLLOW_MILLIS = 600
 private const val LOAD_WAIT_MILLIS = 10_000L

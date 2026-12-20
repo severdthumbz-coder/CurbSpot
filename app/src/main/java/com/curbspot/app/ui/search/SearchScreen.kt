@@ -96,6 +96,7 @@ fun SearchScreen(
     onOpenSpot: (String, String?) -> Unit,
     onOpenStats: (String, GeoPoint, String?) -> Unit,
     onOpenSettings: () -> Unit,
+    onParkHere: (GeoPoint) -> Unit = {},
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -220,6 +221,7 @@ fun SearchScreen(
                 userHeading = state.trip?.heading,
                 meters = liveBlocks.flatMap { it.spaces },
                 traffic = true,
+                onParkHere = state.userLocation?.takeIf { state.trip == null }?.let { point -> { onParkHere(point) } },
             )
         }
         DemoDataNotice(

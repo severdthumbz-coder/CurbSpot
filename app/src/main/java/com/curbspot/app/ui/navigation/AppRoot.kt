@@ -54,7 +54,7 @@ import com.curbspot.app.ui.vehicle.VehicleScreen
 
 object Routes {
     const val SEARCH = "search"
-    const val PARK = "park?segmentId={segmentId}&historyId={historyId}&label={label}"
+    const val PARK = "park?segmentId={segmentId}&historyId={historyId}&label={label}&lat={lat}&lng={lng}"
     const val HISTORY = "history"
     const val FAVORITES = "favorites"
     const val VEHICLE = "vehicle"
@@ -68,8 +68,19 @@ object Routes {
         return if (text.isEmpty()) base else "$base?$text"
     }
 
-    fun park(segmentId: String? = null, historyId: Long? = null, label: String? = null) =
-        query("park", "segmentId" to segmentId, "historyId" to historyId?.toString(), "label" to label)
+    fun park(
+        segmentId: String? = null,
+        historyId: Long? = null,
+        label: String? = null,
+        at: GeoPoint? = null,
+    ) = query(
+        "park",
+        "segmentId" to segmentId,
+        "historyId" to historyId?.toString(),
+        "label" to label,
+        "lat" to at?.lat?.toString(),
+        "lng" to at?.lng?.toString(),
+    )
 
     fun spot(segmentId: String, label: String? = null) =
         query("spot", "segmentId" to segmentId, "label" to label)
@@ -184,11 +195,15 @@ fun AppRoot(
                             onOpenSpot = { id, label -> nav.navigate(Routes.spot(id, label)) },
                             onOpenStats = { city, point, street -> nav.navigate(Routes.stats(city, point, street)) },
                             onOpenSettings = { nav.navigate(Routes.SETTINGS) },
+                            onParkHere = { nav.navigate(Routes.park(at = it)) },
                         )
                     }
                     composable(
                         Routes.PARK,
-                        arguments = listOf(optional("segmentId"), optional("historyId"), optional("label")),
+                        arguments = listOf(
+                            optional("segmentId"), optional("historyId"), optional("label"),
+                            optional("lat"), optional("lng"),
+                        ),
                     ) {
                         ParkHereScreen(onFindSpot = { nav.openTab(Routes.SEARCH) })
                     }

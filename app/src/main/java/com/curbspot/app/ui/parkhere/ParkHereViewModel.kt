@@ -124,6 +124,13 @@ class ParkHereViewModel @Inject constructor(
     private val historyArg: Long? = savedState.get<String>("historyId")?.toLongOrNull()
     private val labelArg: String? = savedState["label"]
 
+    /** Where the pushpin stood when the driver tapped "Park here" on the Search map. */
+    private val pinArg: GeoPoint? = run {
+        val lat = savedState.get<String>("lat")?.toDoubleOrNull()
+        val lng = savedState.get<String>("lng")?.toDoubleOrNull()
+        if (lat != null && lng != null) GeoPoint(lat, lng) else null
+    }
+
     private val openedForSpot = segmentArg != null || historyArg != null
     private var startedHere = false
 
@@ -137,6 +144,8 @@ class ParkHereViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveState())
 
     init {
+        // Exactly the spot the pin showed, not a fresh GPS reading that may land a few metres off.
+        if (pinArg != null) _form.update { it.copy(adjusted = pinArg) }
         viewModelScope.launch { prefill() }
         viewModelScope.launch { followTraffic() }
         viewModelScope.launch { followPin() }

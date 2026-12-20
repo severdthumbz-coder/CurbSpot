@@ -71,12 +71,19 @@ object TrafficArrows {
      * estimated street angle can be well off, and a GPS point is often in the middle of the road.
      */
     fun parkedPlace(point: GeoPoint, heading: Double, side: StreetSide?, lines: List<StreetLine>): ParkedPlace? {
-        val (line, a, b) = lines.asSequence()
+        fun aligned(a: GeoPoint, b: GeoPoint) =
+            abs(cos((StreetDirections.bearing(a, b) - heading) * PI / 180)) > 0.7
+        val near = lines.asSequence()
             .flatMap { line -> line.path.zipWithNext().asSequence().map { Triple(line, it.first, it.second) } }
-            .filter { (_, a, b) -> abs(cos((StreetDirections.bearing(a, b) - heading) * PI / 180)) > 0.7 }
             .map { it to distanceToLeg(point, it.second, it.third) }
             .filter { it.second <= NEAR_METERS }
-            .minByOrNull { it.second }
+            .toList()
+        // A street with nothing running the estimated way beside it is more likely a cross street.
+        if (near.none { aligned(it.first.second, it.first.third) }) return null
+        // The nearest street wins. The estimated angle can be well off, so a street running the
+        // wrong way only loses a little; at a corner it must not pull the car onto the cross street.
+        val (line, a, b) = near
+            .minByOrNull { (leg, d) -> d + if (aligned(leg.second, leg.third)) 0.0 else MISALIGNED_PENALTY_METERS }
             ?.first ?: return null
         val street = StreetDirections.bearing(a, b)
         val along = if (cos((street - heading) * PI / 180) >= 0) street else street + 180
@@ -92,7 +99,20 @@ object TrafficArrows {
         val across = listOf(street + 90, street - 90).maxBy { cos((it - compass) * PI / 180) }
         val width = (line.widthFeet?.takeIf { it > 0 } ?: USUAL_WIDTH_FEET) * METERS_PER_FOOT
         val out = maxOf(width / 2 - HALF_VEHICLE_METERS, 0.0)
-        return ParkedPlace(StreetDirections.move(onLine(point, a, b), across, out), along.mod(360.0))
+        val onStreet = onLine(point, a, b)
+        // How far toward the chosen curb the point already is. A point at the curb stays where it
+        // is, so the picture matches the pin; one in the middle of the road is moved to the curb.
+        val lateral = lateralMeters(point, onStreet, across)
+        val shift = if (lateral in out * 0.5..out) lateral else out
+        return ParkedPlace(StreetDirections.move(onStreet, across, shift), along.mod(360.0))
+    }
+
+    /** How far [point] lies from [onStreet] in the direction [bearing], in metres; negative if behind. */
+    private fun lateralMeters(point: GeoPoint, onStreet: GeoPoint, bearing: Double): Double {
+        val east = (point.lng - onStreet.lng) * 111_320.0 * cos(onStreet.lat * PI / 180)
+        val north = (point.lat - onStreet.lat) * 111_320.0
+        val radians = bearing * PI / 180
+        return east * kotlin.math.sin(radians) + north * cos(radians)
     }
 
     /** The point of the leg level with [point]. */
@@ -108,6 +128,7 @@ object TrafficArrows {
     }
 
     private const val NEAR_METERS = 25.0
+    private const val MISALIGNED_PENALTY_METERS = 4.0
     private const val USUAL_WIDTH_FEET = 30.0
     private const val METERS_PER_FOOT = 0.3048
     private const val HALF_VEHICLE_METERS = 1.2

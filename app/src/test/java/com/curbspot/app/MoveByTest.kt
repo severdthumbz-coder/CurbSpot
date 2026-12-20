@@ -17,6 +17,7 @@ import com.curbspot.app.domain.logic.MoveByRules
 import com.curbspot.app.domain.logic.MoveReason
 import com.curbspot.app.domain.logic.NycCurb
 import com.curbspot.app.domain.logic.SignRow
+import com.curbspot.app.domain.logic.StreetDirections
 import com.curbspot.app.domain.logic.SuspensionCalendar
 import com.curbspot.app.domain.model.CurbBan
 import com.curbspot.app.domain.model.CurbStretch
@@ -144,6 +145,27 @@ class MoveByTest {
         assert(north.lat > at.lat && south.lat < at.lat)
         // A cross street is not taken for this one.
         assertNull(place(0.0, StreetSide.NORTH))
+    }
+
+    @Test fun `at a corner the street the point is on is taken, not the cross street`() {
+        val corner = GeoPoint(40.6900, -73.9400)
+        // An east-west street through the corner, and a north-south one about 11 m east of it.
+        val eastWest = StreetLine(listOf(GeoPoint(40.6900, -73.9410), GeoPoint(40.6900, -73.9390)), 34.0)
+        val northSouth = StreetLine(listOf(GeoPoint(40.6890, -73.93987), GeoPoint(40.6910, -73.93987)), 34.0)
+        // A point 2 m north of the east-west street, with a heading estimate that points up the cross street.
+        val at = StreetDirections.move(corner, 0.0, 2.0)
+        val place = TrafficArrows.parkedPlace(at, 0.0, StreetSide.NORTH, listOf(northSouth, eastWest))!!
+        // Lined up along the east-west street (due east or west), not the north-south one.
+        assertEquals(90.0, place.heading % 180, 1.0)
+    }
+
+    @Test fun `a point already at the curb is drawn where it is`() {
+        val centre = GeoPoint(40.6900, -73.9400)
+        val line = StreetLine(listOf(GeoPoint(40.6900, -73.9410), GeoPoint(40.6900, -73.9390)), 60.0)
+        // 6 m north of the middle of a street whose curb is about 8 m out.
+        val at = StreetDirections.move(centre, 0.0, 6.0)
+        val place = TrafficArrows.parkedPlace(at, 90.0, StreetSide.NORTH, listOf(line))!!
+        assertEquals(0.0, Geo.distanceMeters(at, place.point), 0.2)
     }
 
     @Test fun `a shared spot gives the legal limit only when every sign was read`() {
