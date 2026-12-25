@@ -23,6 +23,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.curbspot.app.BuildConfig
+import com.curbspot.app.data.repository.Borough
+import com.curbspot.app.data.repository.BoroughDownloads
 import com.curbspot.app.domain.ParkingSessionManager
 import com.curbspot.app.domain.model.AppSettings
 import com.curbspot.app.domain.model.ThemeMode
@@ -44,7 +46,18 @@ import kotlinx.coroutines.launch
 class SettingsViewModel @Inject constructor(
     private val repository: SettingsRepository,
     private val sessions: ParkingSessionManager,
+    private val downloads: BoroughDownloads,
 ) : ViewModel() {
+
+    val boroughs = downloads.states
+
+    init {
+        downloads.checkForNewerData()
+    }
+
+    fun download(borough: Borough) = downloads.download(borough)
+    fun cancelDownload(borough: Borough) = downloads.cancel(borough)
+    fun deleteDownload(borough: Borough) = downloads.delete(borough)
 
     val settings = repository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
@@ -78,6 +91,7 @@ class SettingsViewModel @Inject constructor(
 @Composable
 fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val boroughs by viewModel.boroughs.collectAsStateWithLifecycle()
     val (permissions, refresh) = rememberPermissionStatus()
     Column(Modifier.fillMaxSize()) {
         ScreenBar("Settings", onBack)
@@ -131,6 +145,12 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewMo
             NotificationPermissionCard(permissions, refresh)
             if (settings.nearbyAlertsEnabled) NearbyAlertPermissionCard(permissions, refresh)
             ExactAlarmCard(permissions)
+            DownloadedAreasSection(
+                states = boroughs,
+                onDownload = viewModel::download,
+                onCancel = viewModel::cancelDownload,
+                onDelete = viewModel::deleteDownload,
+            )
             Section("Guided tour") {
                 OutlinedButton(onClick = viewModel::replayTour) { Text("Take the tour") }
             }

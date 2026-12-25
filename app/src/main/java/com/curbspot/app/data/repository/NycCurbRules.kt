@@ -15,11 +15,10 @@ import com.curbspot.app.domain.model.GeoPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -38,6 +37,7 @@ import org.json.JSONException
 class NycCurbRules @Inject constructor(
     private val mock: MockCurbRulesSource,
     private val suspensions: SuspensionFeed,
+    private val boroughs: BoroughDownloads,
     private val clock: Clock,
     @ApplicationContext context: Context,
 ) : CurbRulesSource {
@@ -87,7 +87,13 @@ class NycCurbRules @Inject constructor(
             val saved = store.load(cellX, cellY, now, FRESH)?.takeIf {
                 it.hydrants != null || Duration.between(it.savedAt, now) < HYDRANT_RETRY
             }
-            val found = saved ?: fetch(block.location, cellX, cellY)
+            // A downloaded borough answers without the network while it is recent enough.
+            val local = boroughs.store.signsAround(cellX.toDouble(), cellY.toDouble(), REACH_FEET.toDouble())
+            val recentLocal = local?.takeIf { Duration.between(it.savedAt, now) <= LOCAL_FRESH }
+            val found = recentLocal?.let { CurbDownload(it.rows, hydrantsOrNull(block.location, now), it.savedAt) }
+                ?: saved ?: fetch(block.location, cellX, cellY)
+                // An old download still beats nothing when the signal is gone.
+                ?: local?.let { CurbDownload(it.rows, hydrantsOrNull(block.location, now), it.savedAt) }
                 // With no signal, an older copy or a neighbouring square still covers the block.
                 ?: store.load(cellX, cellY, now, KEPT, NEIGHBOUR_FEET)
             found?.also {
@@ -117,6 +123,21 @@ class NycCurbRules @Inject constructor(
         return CurbDownload(rows, hydrants, clock.instant()).also { store.save(x, y, it) }
     }
 
+    @Volatile private var hydrantsDownUntil: Instant = Instant.MIN
+
+    /** Hydrants, or null if they cannot be reached; once they cannot, it does not try again for a while. */
+    private fun hydrantsOrNull(point: GeoPoint, now: Instant): List<Hydrant>? {
+        if (now < hydrantsDownUntil) return null
+        return try {
+            hydrants(point)
+        } catch (e: IOException) {
+            hydrantsDownUntil = now.plus(HYDRANT_RETRY)
+            null
+        } catch (e: JSONException) {
+            null
+        }
+    }
+
     private fun hydrants(point: GeoPoint): List<Hydrant> {
         val where = "within_circle(the_geom,${point.lat},${point.lng},$HYDRANT_METERS)"
         val rows = JSONArray(
@@ -135,19 +156,7 @@ class NycCurbRules @Inject constructor(
         }
     }
 
-    private fun get(address: String): String {
-        val connection = URL(address).openConnection() as HttpURLConnection
-        connection.connectTimeout = 6_000
-        connection.readTimeout = 10_000
-        return try {
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-                throw IOException("NYC Open Data answered ${connection.responseCode}")
-            }
-            connection.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            connection.disconnect()
-        }
-    }
+    private fun get(address: String): String = OpenData.get(address)
 
     private fun download(x: Int, y: Int): List<SignRow> {
         val fields = "on_street,from_street,to_street,side_of_street,sign_description," +
@@ -191,6 +200,7 @@ class NycCurbRules @Inject constructor(
         const val MAX_ROWS = 20000
         val HYDRANT_RETRY: Duration = Duration.ofMinutes(10)
         val FRESH: Duration = Duration.ofDays(7)
+        val LOCAL_FRESH: Duration = Duration.ofDays(30)
         val KEPT: Duration = Duration.ofDays(90)
     }
 }
