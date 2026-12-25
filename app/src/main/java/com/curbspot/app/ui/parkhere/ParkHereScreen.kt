@@ -9,7 +9,6 @@ import com.curbspot.app.domain.logic.Geo
 import com.curbspot.app.domain.logic.ReminderPlanner
 import com.curbspot.app.domain.logic.MoveReason
 import com.curbspot.app.domain.logic.MoveByRules
-import com.curbspot.app.BuildConfig
 import com.curbspot.app.ui.components.heading
 import com.curbspot.app.domain.logic.VehicleFacing
 import androidx.compose.foundation.layout.Arrangement
@@ -491,9 +490,9 @@ private fun MoveByPreview(form: ParkForm, viewModel: ParkHereViewModel) {
         move == null -> Text("The signs read on this side set no time to move by.")
         move.at <= now -> WarningCard("Signs on this side don't allow parking now (${move.reason.label}).")
         else -> {
-            Text(
+            WarningCard(
                 "Legal until ${formatDateTime(move.at, zone)} (${move.reason.label})",
-                style = MaterialTheme.typography.titleMedium,
+                urgency = MoveByRules.urgency(move.at, now),
             )
             MoveByRules.leaveBy(move, now)?.let { leave ->
                 FilterChip(
@@ -512,7 +511,8 @@ private fun MoveByPreview(form: ParkForm, viewModel: ParkHereViewModel) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    if (form.cityId == "nyc" && BuildConfig.NYC_311_API_KEY.isBlank()) {
+    val hasKey by viewModel.hasSuspensionKey.collectAsStateWithLifecycle()
+    if (form.cityId == "nyc" && !hasKey) {
         Text(
             "Holiday suspensions are included. Snow and emergency suspensions are not checked.",
             style = MaterialTheme.typography.bodySmall,

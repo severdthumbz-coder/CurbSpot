@@ -25,6 +25,8 @@ import androidx.lifecycle.viewModelScope
 import com.curbspot.app.BuildConfig
 import com.curbspot.app.data.repository.Borough
 import com.curbspot.app.data.repository.BoroughDownloads
+import com.curbspot.app.data.repository.Nyc311Key
+import com.curbspot.app.domain.logic.KeyText
 import com.curbspot.app.domain.ParkingSessionManager
 import com.curbspot.app.domain.model.AppSettings
 import com.curbspot.app.domain.model.ThemeMode
@@ -39,6 +41,7 @@ import com.curbspot.app.ui.permissions.rememberPermissionStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -47,7 +50,22 @@ class SettingsViewModel @Inject constructor(
     private val repository: SettingsRepository,
     private val sessions: ParkingSessionManager,
     private val downloads: BoroughDownloads,
+    private val key311: Nyc311Key,
 ) : ViewModel() {
+
+    val enteredKey = key311.entered.map { it.isNotBlank() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), key311.entered.value.isNotBlank())
+
+    /** Saves the pasted key, or says what is wrong with it. */
+    fun saveKey311(text: String): String? = when (val result = KeyText.check(text)) {
+        is KeyText.Result.Ok -> {
+            key311.set(result.key)
+            null
+        }
+        is KeyText.Result.Bad -> result.reason
+    }
+
+    fun removeKey311() = key311.clear()
 
     val boroughs = downloads.states
 
@@ -92,6 +110,7 @@ class SettingsViewModel @Inject constructor(
 fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val boroughs by viewModel.boroughs.collectAsStateWithLifecycle()
+    val enteredKey by viewModel.enteredKey.collectAsStateWithLifecycle()
     val (permissions, refresh) = rememberPermissionStatus()
     Column(Modifier.fillMaxSize()) {
         ScreenBar("Settings", onBack)
@@ -151,6 +170,12 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewMo
                 onCancel = viewModel::cancelDownload,
                 onDelete = viewModel::deleteDownload,
             )
+            NycKeySection(
+                entered = enteredKey,
+                builtIn = BuildConfig.NYC_311_API_KEY.isNotBlank(),
+                onSave = viewModel::saveKey311,
+                onRemove = viewModel::removeKey311,
+            )
             Section("Guided tour") {
                 OutlinedButton(onClick = viewModel::replayTour) { Text("Take the tour") }
             }
@@ -160,7 +185,7 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewMo
                         "NYC DOT's street-cleaning holidays, New York one-way streets and Los Angeles meter " +
                         "sensors. Simulated: how full a curb is, other rules, construction, road details and " +
                         "zone IDs. " +
-                        (if (BuildConfig.NYC_311_API_KEY.isBlank()) {
+                        (if (!enteredKey && BuildConfig.NYC_311_API_KEY.isBlank()) {
                             "Snow and emergency suspensions are not checked (no NYC 311 key). "
                         } else {
                             "Snow and emergency suspensions come from NYC 311 when it can be reached. "

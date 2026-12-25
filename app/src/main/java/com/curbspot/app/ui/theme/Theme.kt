@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
 /** The app theme can differ from the system theme, so the map reads this instead. */
@@ -88,9 +89,11 @@ private val AppShapes = Shapes(
 
 private val AppType = Typography().let {
     it.copy(
-        headlineMedium = it.headlineMedium.copy(fontWeight = FontWeight.Bold),
+        headlineMedium = it.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.25).sp),
+        // Digits of equal width, so a countdown or a time of day does not jitter as it changes.
+        headlineSmall = it.headlineSmall.copy(fontFeatureSettings = "tnum"),
         titleLarge = it.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-        titleMedium = it.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        titleMedium = it.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
         titleSmall = it.titleSmall.copy(fontWeight = FontWeight.SemiBold),
     )
 }

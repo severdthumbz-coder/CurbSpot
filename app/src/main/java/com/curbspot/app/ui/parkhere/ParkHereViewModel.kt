@@ -20,6 +20,7 @@ import com.curbspot.app.domain.logic.MoveByRules
 import com.curbspot.app.domain.logic.bestFix
 import com.curbspot.app.domain.model.AlternateSideRule
 import com.curbspot.app.domain.model.CurbStretch
+import com.curbspot.app.data.repository.Nyc311Key
 import com.curbspot.app.domain.model.GeoPoint
 import com.curbspot.app.domain.model.LocationFix
 import com.curbspot.app.domain.model.ParkingSession
@@ -118,7 +119,12 @@ class ParkHereViewModel @Inject constructor(
     private val traffic: TrafficDirectionRepository,
     private val settings: SettingsRepository,
     private val clock: Clock,
+    keys: Nyc311Key,
 ) : ViewModel() {
+
+    /** Whether snow and emergency suspensions can be checked, which needs a 311 key. */
+    val hasSuspensionKey = keys.entered.map { keys.available() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), keys.available())
 
     private val segmentArg: String? = savedState["segmentId"]
     private val historyArg: Long? = savedState.get<String>("historyId")?.toLongOrNull()

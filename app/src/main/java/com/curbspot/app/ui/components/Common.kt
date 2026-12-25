@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -156,13 +157,23 @@ fun Section(title: String, modifier: Modifier = Modifier, content: @Composable C
 @Composable
 fun WarningCard(text: String, modifier: Modifier = Modifier, urgency: Urgency = Urgency.NOW) {
     val scheme = MaterialTheme.colorScheme
-    val (background, foreground) = when (urgency) {
-        Urgency.NOW -> scheme.errorContainer to scheme.onErrorContainer
-        Urgency.SOON -> scheme.tertiaryContainer to scheme.onTertiaryContainer
-        Urgency.INFO -> scheme.primaryContainer to scheme.onPrimaryContainer
+    // Laid out like a street sign: a pale plate with a heavy border in the colour of the urgency.
+    val accent = when (urgency) {
+        Urgency.NOW -> scheme.error
+        Urgency.SOON -> scheme.tertiary
+        Urgency.INFO -> scheme.primary
     }
-    Card(modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = background)) {
-        Text(text, Modifier.padding(12.dp), color = foreground)
+    Card(
+        modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLowest),
+        border = BorderStroke(3.dp, accent),
+    ) {
+        Text(
+            text,
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            color = scheme.onSurface,
+            style = MaterialTheme.typography.titleSmall,
+        )
     }
 }
 

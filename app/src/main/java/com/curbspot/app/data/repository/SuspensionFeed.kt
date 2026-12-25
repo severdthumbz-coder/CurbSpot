@@ -1,7 +1,6 @@
 package com.curbspot.app.data.repository
 
 import android.content.Context
-import com.curbspot.app.BuildConfig
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
@@ -24,13 +23,14 @@ import org.json.JSONObject
 
 /**
  * Suspensions announced day by day, such as for snow, from the NYC 311 public calendar. It needs a
- * free key from api-portal.nyc.gov, put in local.properties as NYC_311_API_KEY. Without one this
- * returns nothing and only the published holiday calendar applies.
+ * free key from api-portal.nyc.gov, entered in Settings (or built in from local.properties as
+ * NYC_311_API_KEY). Without one this returns nothing and only the published holiday calendar applies.
  */
 @Singleton
 class SuspensionFeed @Inject constructor(
     @ApplicationContext context: Context,
     private val clock: Clock,
+    private val keys: Nyc311Key,
 ) {
     private val file = File(context.filesDir, "suspensions.txt")
     private val lock = Mutex()
@@ -38,12 +38,22 @@ class SuspensionFeed @Inject constructor(
     private var failedAt = Instant.EPOCH
     private var dates: Set<LocalDate> = emptySet()
     private var loaded = false
+    private var usedKey = ""
 
     suspend fun dates(): Set<LocalDate> {
-        if (BuildConfig.NYC_311_API_KEY.isBlank()) return emptySet()
+        if (!keys.available()) return emptySet()
         return lock.withLock {
             withContext(Dispatchers.IO) {
                 if (!loaded) restore()
+                // A new key deserves a try now, not after an earlier failure's wait.
+                val key = keys.current()
+                if (key != usedKey) {
+                    if (usedKey.isNotEmpty()) {
+                        fetchedAt = Instant.EPOCH
+                        failedAt = Instant.EPOCH
+                    }
+                    usedKey = key
+                }
                 val now = clock.instant()
                 if (Duration.between(fetchedAt, now) > FRESH && Duration.between(failedAt, now) > RETRY) {
                     try {
@@ -84,7 +94,7 @@ class SuspensionFeed @Inject constructor(
         val connection = url.openConnection() as HttpURLConnection
         connection.connectTimeout = 4_000
         connection.readTimeout = 5_000
-        connection.setRequestProperty("Ocp-Apim-Subscription-Key", BuildConfig.NYC_311_API_KEY)
+        connection.setRequestProperty("Ocp-Apim-Subscription-Key", keys.current())
         val body = try {
             if (connection.responseCode != HttpURLConnection.HTTP_OK) {
                 throw IOException("NYC 311 answered ${connection.responseCode}")
