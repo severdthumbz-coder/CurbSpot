@@ -144,17 +144,22 @@ class BoroughDownloads @Inject constructor(
         }
     }
 
-    private fun parse(row: JSONObject): SignRow? = SignRow(
-        onStreet = row.optString("on_street"),
-        fromStreet = row.optString("from_street"),
-        toStreet = row.optString("to_street"),
-        side = row.optString("side_of_street"),
-        description = row.optString("sign_description"),
-        arrow = row.optString("arrow_direction").ifBlank { null },
-        distanceFeet = row.optString("distance_from_intersection").toDoubleOrNull()?.roundToInt() ?: return null,
-        x = row.optString("sign_x_coord").toDoubleOrNull() ?: return null,
-        y = row.optString("sign_y_coord").toDoubleOrNull() ?: return null,
-    )
+    private fun parse(row: JSONObject): SignRow? {
+        val distance = row.optString("distance_from_intersection").toDoubleOrNull()?.roundToInt() ?: return null
+        val x = row.optString("sign_x_coord").toDoubleOrNull() ?: return null
+        val y = row.optString("sign_y_coord").toDoubleOrNull() ?: return null
+        return SignRow(
+            onStreet = row.optString("on_street"),
+            fromStreet = row.optString("from_street"),
+            toStreet = row.optString("to_street"),
+            side = row.optString("side_of_street"),
+            description = row.optString("sign_description"),
+            arrow = row.optString("arrow_direction").ifBlank { null },
+            distanceFeet = distance,
+            x = x,
+            y = y,
+        )
+    }
 
     private companion object {
         const val SIGNS_DATASET = "nfid-uabd"
