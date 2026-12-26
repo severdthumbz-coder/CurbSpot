@@ -218,6 +218,7 @@ fun SearchScreen(
                 follow = state.trip?.position?.takeIf { state.following },
                 onUserPan = { viewModel.setFollowing(false) },
                 driving = state.trip != null,
+                driveView = state.trip != null,
                 userHeading = state.trip?.heading,
                 meters = liveBlocks.flatMap { it.spaces },
                 traffic = true,

@@ -192,6 +192,8 @@ fun ParkingMap(
     traffic: Boolean = false,
     /** When set, tapping the pushpin offers "Park here" once the map is zoomed in. */
     onParkHere: (() -> Unit)? = null,
+    /** While following, tilt the map and turn it so the road ahead is up, like a navigation view. */
+    driveView: Boolean = false,
 ) {
     val context = LocalContext.current
     val dark = LocalDarkTheme.current
@@ -209,13 +211,34 @@ fun ParkingMap(
             return@LaunchedEffect
         }
         // Zoom in once on setting off, then leave the zoom as the driver has it.
-        val update = if (wasFollowing) {
+        val update = if (driveView) {
+            CameraUpdateFactory.newCameraPosition(
+                CameraPosition.Builder()
+                    .target(follow.toLatLng())
+                    .zoom(if (wasFollowing) camera.position.zoom else DRIVE_ZOOM)
+                    .tilt(DRIVE_TILT)
+                    // Standing still gives no heading, so the view keeps the way it was turned.
+                    .bearing(userHeading?.toFloat() ?: camera.position.bearing)
+                    .build(),
+            )
+        } else if (wasFollowing) {
             CameraUpdateFactory.newLatLng(follow.toLatLng())
         } else {
             CameraUpdateFactory.newLatLngZoom(follow.toLatLng(), FOLLOW_ZOOM)
         }
         wasFollowing = true
         camera.animate(update, FOLLOW_MILLIS)
+    }
+    // When the drive ends, turn the map back to north-up and flat.
+    LaunchedEffect(driveView) {
+        if (!driveView && (camera.position.tilt > 0f || camera.position.bearing != 0f)) {
+            camera.animate(
+                CameraUpdateFactory.newCameraPosition(
+                    CameraPosition.Builder(camera.position).tilt(0f).bearing(0f).build(),
+                ),
+                FOLLOW_MILLIS,
+            )
+        }
     }
     val panned by rememberUpdatedState(onUserPan)
     LaunchedEffect(camera) {
@@ -319,7 +342,13 @@ fun ParkingMap(
                 )
             }
             if (userLocation != null && driving && vehicle != null) {
-                VehicleMarker(userLocation, vehicle, userHeading, "You are here")
+                // On a turned map the picture is drawn relative to the screen: the car points up.
+                val shown = if (driveView && follow != null) {
+                    userHeading?.let { it - camera.position.bearing }
+                } else {
+                    userHeading
+                }
+                VehicleMarker(userLocation, vehicle, userHeading, "You are here", viewHeading = shown)
             } else if (userLocation != null) {
                 Marker(
                     state = rememberUpdatedMarkerState(position = userLocation.toLatLng()),
@@ -385,6 +414,8 @@ private const val ZOOM = 15f
 private const val CLOSE_UP_ZOOM = 18f
 private const val PARK_HERE_ZOOM = 16.5f
 private const val FOLLOW_ZOOM = 17f
+private const val DRIVE_ZOOM = 18f
+private const val DRIVE_TILT = 55f
 private const val FOLLOW_MILLIS = 600
 private const val LOAD_WAIT_MILLIS = 10_000L
 

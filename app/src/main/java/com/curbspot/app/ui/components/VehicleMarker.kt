@@ -32,11 +32,13 @@ fun VehicleMarker(
     type: VehicleType,
     heading: Double?,
     title: String,
+    /** Which way the picture is drawn: the heading on a north-up map, or relative to a turned camera. */
+    viewHeading: Double? = heading,
     onClick: () -> Boolean = { false },
 ) {
     val context = LocalContext.current
     val position = LatLng(point.lat, point.lng)
-    val view = heading?.let(VehicleFacing::view) ?: VehicleFacing.View(VehicleFacing.Pose.DOWN_LEFT)
+    val view = viewHeading?.let(VehicleFacing::view) ?: VehicleFacing.View(VehicleFacing.Pose.DOWN_LEFT)
     // Tilting is done by the marker, so a small change of heading does not redraw the bitmap.
     val picture = remember(type, view.pose) { vehicleBitmap(context, type, view.pose) }
     if (heading != null) {
