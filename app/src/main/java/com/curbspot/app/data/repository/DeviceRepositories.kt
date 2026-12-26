@@ -20,6 +20,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.curbspot.app.domain.logic.Geo
+import com.curbspot.app.domain.logic.PlaceLabel
 import com.curbspot.app.domain.logic.StreetDirections
 import com.curbspot.app.domain.model.AppSettings
 import com.curbspot.app.domain.model.City
@@ -137,16 +138,14 @@ class AndroidGeocodingRepository @Inject constructor(
             ?: return null
         val point = GeoPoint(address.latitude, address.longitude)
         val line = address.getAddressLine(0)
+        // A query that starts with a house number is an address; "Starbucks" or "Central Park" is a name.
+        val isStreetAddress = query.trim().firstOrNull()?.isDigit() == true
         // Parks, airports and museums often have no street, so ask what is at those coordinates.
         val street = address.takeIf { it.thoroughfare != null && it.subThoroughfare != null }
             ?: at(point).firstOrNull { it.thoroughfare != null }
         val streetName = address.thoroughfare ?: street?.thoroughfare
         return Place(
-            label = when {
-                line == null -> query
-                line.contains(query, ignoreCase = true) -> line
-                else -> "$query, $line"
-            },
+            label = PlaceLabel.make(query, line, isStreetAddress),
             location = point,
             streetName = streetName,
             streetBearing = street?.takeIf { it.thoroughfare == streetName }?.let { bearingOf(it) }

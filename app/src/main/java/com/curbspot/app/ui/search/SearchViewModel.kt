@@ -2,6 +2,7 @@ package com.curbspot.app.ui.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.curbspot.app.domain.logic.Cities
 import com.curbspot.app.domain.logic.CurbSchedule
 import com.curbspot.app.domain.logic.Geo
 import com.curbspot.app.domain.logic.LocationSampling
@@ -225,6 +226,14 @@ class SearchViewModel @Inject constructor(
     fun locate(evenOutsideCity: Boolean = true) {
         viewModelScope.launch {
             val fix = location.current() ?: return@launch
+            // Standing in another listed city: switch to it, and the city change re-centres the map here.
+            // Only when asked to go there: a city the user just picked by hand must stay picked.
+            val here = Cities.nearest(fix.point)
+            if (evenOutsideCity && here != null && here.id != _state.value.city.id && _state.value.destination == null) {
+                _state.update { it.copy(userLocation = fix.point) }
+                selectCity(here.id)
+                return@launch
+            }
             _state.update {
                 val move = it.destination == null &&
                     (evenOutsideCity || Geo.distanceMeters(fix.point, it.city.center) < CITY_RADIUS_METERS)

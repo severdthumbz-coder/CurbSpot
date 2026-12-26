@@ -2,9 +2,9 @@ package com.curbspot.app.data.source.mock
 
 import com.curbspot.app.data.source.BlockGeometry
 import com.curbspot.app.data.source.StreetGeometrySource
+import com.curbspot.app.domain.logic.Cities
 import com.curbspot.app.domain.logic.Geo
 import com.curbspot.app.domain.logic.StreetDirections
-import com.curbspot.app.domain.model.City
 import com.curbspot.app.domain.model.GeoPoint
 import com.curbspot.app.domain.model.SideCapacity
 import com.curbspot.app.domain.model.StreetSide
@@ -22,15 +22,11 @@ internal fun seeded(vararg parts: Any): Random = Random(parts.joinToString("|").
 
 /**
  * MOCK. Street names are real and coordinates are approximate; everything else about a block is
- * invented. Unlisted destinations get generated blocks so search works anywhere in the three cities.
+ * invented. Unlisted destinations get generated blocks so search works anywhere in the listed cities.
  */
 class MockGeometrySource @Inject constructor() : StreetGeometrySource {
 
-    override val cities = listOf(
-        City("nyc", "New York", GeoPoint(40.7831, -73.9712), "America/New_York"),
-        City("sf", "San Francisco", GeoPoint(37.7694, -122.4362), "America/Los_Angeles"),
-        City("la", "Los Angeles", GeoPoint(34.0736, -118.3004), "America/Los_Angeles"),
-    )
+    override val cities = Cities.all
 
     private data class Seed(
         val city: String,

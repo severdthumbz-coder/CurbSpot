@@ -5,6 +5,7 @@ import com.curbspot.app.data.source.CurbRules
 import com.curbspot.app.data.source.CurbRulesSource
 import com.curbspot.app.data.source.OccupancySource
 import com.curbspot.app.data.source.RoadAttributes
+import com.curbspot.app.domain.logic.Cities
 import com.curbspot.app.data.source.RoadAttributesSource
 import com.curbspot.app.data.source.StreetWorksSource
 import com.curbspot.app.domain.model.AlternateSideRule
@@ -34,8 +35,7 @@ class MockOccupancySource @Inject constructor() : OccupancySource {
     override val isSimulated = true
 
     override suspend fun occupancy(block: BlockGeometry, at: Instant): Map<StreetSide, Double> {
-        val zone = if (block.cityId == "nyc") "America/New_York" else "America/Los_Angeles"
-        val local = at.atZone(ZoneId.of(zone))
+        val local = at.atZone(ZoneId.of(Cities.zoneId(block.cityId)))
         val demand = when (local.hour) {
             in 0..5 -> 0.08
             in 6..9 -> -0.05
