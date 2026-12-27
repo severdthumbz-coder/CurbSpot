@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.curbspot.app.data.repository.Borough
 import com.curbspot.app.data.repository.BoroughState
+import com.curbspot.app.domain.logic.Cities
 import com.curbspot.app.ui.components.Section
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -28,13 +29,24 @@ private val dateFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
 /** Lets the driver keep a borough's posted signs on the phone, so its rules work without a signal. */
 @Composable
 fun DownloadedAreasSection(
+    cityId: String,
     states: Map<Borough, BoroughState>,
     onDownload: (Borough) -> Unit,
     onCancel: (Borough) -> Unit,
     onDelete: (Borough) -> Unit,
 ) {
-    Section("Downloaded areas (New York)") {
+    val here = Cities.name(cityId)
+    Section("Downloaded areas") {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                if (cityId in Cities.withDownloads) {
+                    "You're in $here. Its boroughs can be downloaded below."
+                } else {
+                    "You're in $here. There is no real parking-sign data to download for $here in this app yet, " +
+                        "so its rules are simulated. New York's boroughs are listed below."
+                },
+                style = MaterialTheme.typography.titleSmall,
+            )
             Text(
                 "Keep a borough's posted parking signs on this phone so its rules load quickly and work " +
                     "without a signal. Downloads are as current as their date; update them from here. " +

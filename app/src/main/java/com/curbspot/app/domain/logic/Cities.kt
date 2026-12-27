@@ -28,5 +28,10 @@ object Cities {
             .minByOrNull { it.second }
             ?.first
 
+    /** Cities whose curb rules come from real downloadable sign data in this app. */
+    val withDownloads = setOf("nyc")
+
+    fun name(cityId: String): String = all.firstOrNull { it.id == cityId }?.name ?: cityId
+
     fun zoneId(cityId: String): String = all.firstOrNull { it.id == cityId }?.timeZoneId ?: "America/New_York"
 }

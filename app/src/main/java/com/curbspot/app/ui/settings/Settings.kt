@@ -165,6 +165,7 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewMo
             if (settings.nearbyAlertsEnabled) NearbyAlertPermissionCard(permissions, refresh)
             ExactAlarmCard(permissions)
             DownloadedAreasSection(
+                cityId = settings.cityId,
                 states = boroughs,
                 onDownload = viewModel::download,
                 onCancel = viewModel::cancelDownload,
